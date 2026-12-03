@@ -16,6 +16,9 @@ import errors from './middleware/error-handler.js';
 
 const app=express();
 app.disable('x-powered-by');
+// Railway terminates HTTPS at its reverse proxy. Trust that proxy so
+// express-session can issue Secure cookies when COOKIE_SECURE=true.
+if(process.env.COOKIE_SECURE==='true')app.set('trust proxy',1);
 app.set('view engine','ejs');
 app.set('views',fileURLToPath(new URL('./view',import.meta.url)));
 app.use(express.json({limit:'32kb'}));
