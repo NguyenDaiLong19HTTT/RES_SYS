@@ -1,0 +1,6 @@
+<%- include('partials/header') %>
+<div class="page-heading"><div><p class="eyebrow">QUẦY TIẾP NHẬN</p><h1>Thanh toán tại quầy</h1><p>Chọn bàn có order chưa thanh toán để kiểm tra hóa đơn và thu tiền.</p></div><a class="pay-button secondary" href="/payments/history">Lịch sử thanh toán</a></div>
+<% if(!tables.length) { %><section class="pay-empty"><span>✓</span><h2>Không có bàn chờ thanh toán</h2><p>Các order đã xác nhận của nhân viên phục vụ sẽ xuất hiện tại đây.</p></section><% } else { %>
+<section class="pay-table-grid"><% tables.forEach(table=>{ %><a class="pay-table-card" href="/payments/tables/<%= table.id %>"><span class="pay-table-icon">▦</span><strong><%= table.name %></strong><small><%= table.code %></small><span class="pay-table-total"><%= money(table.total_vnd) %></span><span class="pay-tag"><%= table.payment_state==='REVIEW'?'Cần đối soát':table.payment_state?'Đang xử lý thanh toán':'Chưa thanh toán' %></span><span class="pay-card-link">Kiểm tra hóa đơn →</span></a><% }) %></section><% } %>
+<p class="pay-footnote">Doanh thu chỉ được ghi nhận sau khi xác nhận đủ tiền mặt hoặc nhận được kết quả VNPay đã xác thực.</p>
+<%- include('partials/footer') %>

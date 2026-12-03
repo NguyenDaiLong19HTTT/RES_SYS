@@ -1,0 +1,10 @@
+import {Router} from 'express';
+import auth from '../middleware/auth.js';
+import {route} from '../middleware/api.js';
+import {signIn,me,signOut,browserSession} from '../controller/auth.controller.js';
+const router=Router();
+router.post('/login',route(signIn));
+router.get('/me',auth,me);
+router.post('/logout',auth,route(signOut));
+router.post('/browser-session',auth,browserSession);
+export default router;

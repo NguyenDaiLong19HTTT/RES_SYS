@@ -1,0 +1,28 @@
+// Shared by the browser modules and server-rendered inventory views.
+export const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+export const roleLabel=role=>({CHU_CHUOI:'Chủ chuỗi',QUAN_LY_CHI_NHANH:'Quản lý chi nhánh',NHAN_VIEN_PHUC_VU:'Nhân viên phục vụ',NHAN_VIEN_TIEP_NHAN:'Nhân viên tiếp nhận',NHAN_VIEN_BEP:'Nhân viên bếp'}[role]||'Nhân viên');
+export const roleHome=role=>role==='CHU_CHUOI'?'/app/mon-an':role==='QUAN_LY_CHI_NHANH'?'/app':role==='NHAN_VIEN_PHUC_VU'?'/orders':role==='NHAN_VIEN_TIEP_NHAN'?'/payments':'/hr/?view=shifts';
+export const staffLinks=[['employees','Hồ sơ nhân viên','/hr/?view=employees'],['shifts','Ca làm việc','/hr/?view=shifts']];
+export const stockLinks=[['stock','Tồn kho','/stock'],['transfers','Điều phối nguyên liệu','/transfers'],['export','Phiếu xuất kho','/slips/export'],['import','Phiếu nhập kho','/slips/import']];
+const paths={home:'M3 11l9-8 9 8M5 10v11h14V10M9 21v-7h6v7',menu:'M4 4h16v16H4zM4 10h16M10 4v16',staff:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75',stock:'M3 9l9-6 9 6v12H3zM3 9h18M9 21v-7h6v7',requests:'M4 5h16v14H4zM8 9h8M8 13h5',logout:'M9 4H4v16h5M13 8l4 4-4 4M8 12h13',toggle:'M4 6h16M4 12h16M4 18h16'};
+export const icon=name=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${(paths[name]||paths.requests).split(/(?=M)/).filter(Boolean).map(d=>`<path d="${d}"/>`).join('')}</svg>`;
+const navLink=(id,label,href,current,kind='requests')=>`<a class="ws-nav-link ${id===current?'is-active':''}" href="${href}" ${id===current?'aria-current="page"':''}>${icon(kind)}<span>${label}</span></a>`;
+function group(id,label,links,current) {
+  const open=links.some(([key])=>key===current);
+  return `<details class="ws-nav-group" data-nav-group="${id}" ${open?'open':''}><summary>${icon(id)}<span>${label}</span><span class="ws-chevron" aria-hidden="true">⌄</span></summary><div class="ws-nav-children">${links.map(([key,name,url])=>navLink(key,name,url,current)).join('')}</div></details>`;
+}
+export function renderSidebar(account,current='home',options={}) {
+  const role=account.role,owner=role==='CHU_CHUOI',manager=role==='QUAN_LY_CHI_NHANH';
+  let nav;
+  if(owner)nav=navLink('menu','Quản lý món ăn','/app/mon-an',current,'menu')+navLink('requests','Yêu cầu điều phối nhân viên','/hr/?view=requests',current,'staff')+navLink('materials','Yêu cầu điều phối nguyên liệu','/transfers',stockLinks.some(([key])=>key===current)?'materials':current,'stock');
+  else if(manager)nav=navLink('home','Trang chủ','/app',current,'home')+navLink('employees','Quản lý nhân viên','/hr/?view=employees',current,'staff')+group('stock','Quản lý kho',stockLinks,current)+navLink('shifts','Lịch làm việc','/hr/?view=shifts',current,'staff');
+  else if(role==='NHAN_VIEN_TIEP_NHAN')nav=navLink('payments','Thanh toán tại quầy','/payments',current,'menu')+navLink('history','Lịch sử thanh toán','/payments/history',current)+navLink('revenue','Doanh thu tại quầy','/payments/revenue',current);
+  else nav=(role==='NHAN_VIEN_PHUC_VU'?navLink('orders','Order tại bàn','/orders',current,'menu'):'')+navLink('shifts','Lịch làm việc','/hr/?view=shifts',current,'staff')+(['NHAN_VIEN_PHUC_VU','NHAN_VIEN_TIEP_NHAN'].includes(role)?navLink('menu','Thực đơn','/app/mon-an',current,'menu'):'');
+  const label=roleLabel(role),avatar=owner?'CC':manager?'QL':'NV';
+  if(role==='NHAN_VIEN_TIEP_NHAN')nav+=navLink('reservations','Quản lý đặt bàn','/app/dat-ban',current,'staff')+navLink('table-schedule','Lịch bàn','/app/dat-ban/lich-ban',current,'menu')+navLink('reservation-notifications','Hộp thư thông báo','/app/dat-ban/thong-bao',current)+navLink('public-booking','Trang đặt bàn của khách','/dat-ban',current,'menu');
+  const logout=options.csrfToken?`<form method="post" action="/logout"><input type="hidden" name="_csrf" value="${escapeHtml(options.csrfToken)}"><button type="submit" class="ws-logout">${icon('logout')}<span>Đăng xuất</span></button></form>`:`<button type="button" class="ws-logout" data-workspace-logout>${icon('logout')}<span>Đăng xuất</span></button>`;
+  return `<aside class="sidebar ws-sidebar" aria-label="Không gian làm việc"><button type="button" class="ws-sidebar-close" data-sidebar-close aria-label="Đóng menu">×</button><a class="ws-brand" href="${roleHome(role)}"><span class="ws-brand-mark">N<span>.</span></span><span>NHÀ HÀNG<small>QUẢN TRỊ VẬN HÀNH</small></span></a><p class="ws-nav-caption">KHÔNG GIAN LÀM VIỆC</p><nav class="ws-navigation" aria-label="Điều hướng chính">${nav}</nav><div class="ws-sidebar-bottom"><div class="ws-account"><span class="ws-avatar">${avatar}</span><div><strong>${label}</strong><small>${escapeHtml(account.branchName||account.branchId||'Toàn chuỗi')}</small></div></div>${logout}</div></aside>`;
+}
+export function renderTopbar(account,title) {
+  return `<header class="topbar ws-topbar"><button class="ws-menu-toggle" type="button" data-sidebar-toggle aria-label="Mở hoặc đóng menu" aria-expanded="false">${icon('toggle')}</button><div class="ws-breadcrumb"><a href="${roleHome(account.role)}">${account.role==='CHU_CHUOI'?'Quản trị toàn chuỗi':account.role==='QUAN_LY_CHI_NHANH'?'Quản lý chi nhánh':'Không gian nhân viên'}</a><span>/</span><strong id="crumb-title">${escapeHtml(title)}</strong></div><div class="ws-topbar-meta"><span class="ws-date">${new Intl.DateTimeFormat('vi-VN',{day:'2-digit',month:'2-digit',year:'numeric',timeZone:'Asia/Ho_Chi_Minh'}).format(new Date())}</span><span class="ws-scope">${escapeHtml(account.branchName||'Toàn chuỗi')}</span></div></header>`;
+}

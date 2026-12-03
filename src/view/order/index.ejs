@@ -1,0 +1,72 @@
+<%- include('partials/header', { title: 'Order', user }) %>
+<% if (error) { %><div class="alert page-alert" role="alert"><%= error %></div><% } %>
+<% if (notice) { %><div class="notice page-alert" role="status"><%= notice %></div><% } %>
+
+<% if (!selectedTable) { %>
+  <section class="table-workspace">
+    <div class="section-heading"><div><p class="eyebrow">KHU VỰC PHỤC VỤ</p><h1>Chọn bàn</h1><p class="muted">Chọn bàn để xem thực đơn và order hiện tại.</p></div><span class="table-count"><%= tables.length %> bàn</span></div>
+    <% if (tables.length) { %>
+      <div class="table-grid">
+        <% tables.forEach((table) => { const occupied = Number(table.occupied) === 1; %>
+          <a class="table-card <%= occupied ? 'occupied' : '' %>" href="/orders/tables/<%= table.id %>">
+            <span class="table-icon">▦</span><strong><%= table.name %></strong><small><%= table.capacity %> chỗ</small>
+            <span class="table-state <%= occupied ? 'busy' : 'free' %>"><%= occupied ? 'Đang phục vụ' : 'Trống' %></span>
+            <span class="table-updated">Cập nhật gần nhất: <%= formatDate(table.last_order_updated_at) %></span>
+          </a>
+        <% }) %>
+      </div>
+    <% } else { %><div class="empty-state">Chưa có bàn đang hoạt động.</div><% } %>
+  </section>
+<% } else { %>
+  <div class="pos-toolbar"><a class="back-link" href="/orders" id="back-to-tables">← Chọn lại bàn</a><span class="role-note"><%= user.role === 'MANAGER' ? 'Chế độ xem' : 'Order tại bàn' %></span></div>
+  <section class="pos-layout <%= user.role === 'MANAGER' ? 'view-only' : '' %>" data-role="<%= user.role %>">
+    <section class="panel menu-panel">
+      <header class="panel-header"><span class="step">01</span><div><h2>Thực đơn</h2><p><%= selectedTable.name %> · <%= menu.length %> món đang bán</p></div><label class="search"><span>⌕</span><input id="menu-search" placeholder="Tìm món…" aria-label="Tìm món"></label></header>
+      <nav class="categories" id="categories"><button class="selected" data-category="all">Tất cả</button><% [...new Set(menu.map((dish) => dish.category))].forEach((category) => { %><button data-category="<%= category %>"><%= category %></button><% }) %></nav>
+      <div class="menu-grid" id="menu-grid">
+        <% menu.forEach((dish) => { %>
+          <article class="dish-card" data-name="<%= dish.name.toLocaleLowerCase('vi') %>" data-category="<%= dish.category %>">
+            <div class="dish-art"><% if(dish.imageUrl) { %><img class="order-dish-image" data-dish-image src="<%= dish.imageUrl %>" alt="<%= dish.name %>" loading="lazy" referrerpolicy="no-referrer"><% } %><span class="dish-image-fallback" <%= dish.imageUrl?'hidden':'' %>><%= dish.icon %></span></div><div class="dish-info"><small><%= dish.category %></small><strong><%= dish.name %></strong><b><%= formatVnd(dish.unitPriceVnd) %></b></div>
+            <% if (user.role === 'SERVER') { %><button class="add-dish" type="button" data-add-dish data-id="<%= dish.id %>" data-name="<%= dish.name %>" data-price="<%= dish.unitPriceVnd %>" data-icon="<%= dish.icon %>" data-image="<%= dish.imageUrl||'' %>" aria-label="Thêm <%= dish.name %>">＋</button><% } %>
+          </article>
+        <% }) %>
+      </div>
+    </section>
+
+    <section class="panel bill-panel">
+      <header class="panel-header"><span class="step">02</span><div><h2>Chi tiết order</h2><p><%= selectedTable.name %> · Cập nhật gần nhất: <%= formatDate(order?.updatedAt || selectedTable.last_order_updated_at) %></p></div>
+        <span class="order-state <%= order ? 'busy' : 'free' %>"><%= order ? 'ĐANG XỬ LÝ' : 'ORDER MỚI' %></span>
+      </header>
+      <div class="order-summary"><% if (order) { %><span><%= order.code %></span><span><%= order.items.length %> dòng món</span><% } else { %><span>Order sẽ được lưu khi xác nhận giỏ hàng.</span><% } %></div>
+      <div class="bill-lines" id="bill-lines">
+        <% if (user.role === 'MANAGER' && order?.items.length) { %>
+          <div class="bill-columns"><span>Món ăn</span><span>SL</span><span>Đơn giá</span><span>Thành tiền</span></div>
+          <% order.items.forEach((item) => { %><div class="bill-row"><strong><%= item.name %></strong><span class="bill-qty"><%= item.quantity %></span><span><%= formatVnd(item.unitPriceVnd) %></span><strong><%= formatVnd(item.lineTotalVnd) %></strong></div><% }) %>
+        <% } else if (user.role === 'MANAGER') { %><p class="empty-bill">Bàn chưa có order.</p><% } %>
+      </div>
+      <div class="bill-totals"><div><span>Tổng số lượng</span><strong id="total-quantity"><%= order?.totalQuantity || 0 %> món</strong></div><div><span>Tổng tiền món</span><strong id="total-amount"><%= formatVnd(order?.totalVnd || 0) %></strong></div></div>
+      <% if (user.role === 'SERVER') { %>
+        <form method="post" action="/orders/tables/<%= selectedTable.id %>/confirm" id="confirm-form">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="items" id="cart-payload" value="[]">
+          <button class="button primary confirm-button" id="confirm-order" type="submit" disabled><%= order ? 'Xác nhận thêm món' : 'Xác nhận & gửi đơn' %></button>
+        </form>
+        <p class="confirm-hint">Món trong giỏ chỉ được lưu sau khi xác nhận.</p>
+      <% } else { %><p class="readonly-hint">Quản lý có thể xem order; thao tác thêm món dành cho nhân viên phục vụ.</p><% } %>
+    </section>
+  </section>
+
+  <% if (user.role === 'SERVER') { %>
+    <dialog id="add-dialog" class="add-dialog">
+      <form method="dialog" class="dialog-card">
+        <header><div><p class="eyebrow">GIỎ TẠM</p><h2>Xác nhận thêm món</h2></div><button class="close-dialog" value="cancel" aria-label="Đóng">×</button></header>
+        <div class="dialog-dish"><span id="dialog-icon">🍲</span><div><strong id="dialog-name"></strong><small id="dialog-price"></small></div></div>
+        <label class="quantity-label">Số lượng<div class="quantity-control"><button type="button" id="quantity-minus">−</button><input id="quantity" type="number" min="1" max="10000" value="1"><button type="button" id="quantity-plus">＋</button></div></label>
+        <div class="dialog-total"><span>Thành tiền</span><strong id="dialog-total"></strong></div>
+        <footer><button class="button secondary" value="cancel">Hủy</button><button class="button primary" id="add-to-cart" value="default">Thêm vào giỏ</button></footer>
+      </form>
+    </dialog>
+    <script type="application/json" id="saved-items"><%- JSON.stringify(order?.items || []).replace(/</g, '\\u003c') %></script>
+    <script src="/js/order-pos.js?v=20261027-1" defer></script>
+  <% } %>
+<% } %>
+<%- include('partials/footer') %>

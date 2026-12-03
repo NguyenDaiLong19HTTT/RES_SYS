@@ -1,0 +1,80 @@
+{
+  "description": "Original booking components and styles preserved byte-for-byte; authentication and common workspace shell adapted separately.",
+  "files": [
+    {
+      "source": "apps/web/src/pages/BookingPage.jsx",
+      "target": "src/view/reservation/client/pages/BookingPage.jsx",
+      "sha256": "2b1d3592f4987fc20f06e973a96bb1599d2af0ee4e478547c128e84935311397"
+    },
+    {
+      "source": "apps/web/src/api/client.js",
+      "target": "src/view/reservation/client/api/client.js",
+      "sha256": "d46cac769ef110c7494a6eb06961bc9ca9f2955e75120f82a6eeb0e3e16c0923"
+    },
+    {
+      "source": "apps/web/src/hooks/useApi.js",
+      "target": "src/view/reservation/client/hooks/useApi.js",
+      "sha256": "233eb84851d26583aa435ba7f415cfc870e1722821ef4cc1c1b108b424721a74"
+    },
+    {
+      "source": "apps/web/src/utils/format.js",
+      "target": "src/view/reservation/client/utils/format.js",
+      "sha256": "5039d8b443c548d84f89ff477bee5db5ba22daf9f2e62bc8c34774b94714ee1c"
+    },
+    {
+      "source": "apps/web/src/components/ui.jsx",
+      "target": "src/view/reservation/client/components/ui.jsx",
+      "sha256": "4ca865ea19c35c3856a0edccc06082d5f7a4d0bf3db0905086c08f509ec7262a"
+    },
+    {
+      "source": "apps/web/src/components/Toast.jsx",
+      "target": "src/view/reservation/client/components/Toast.jsx",
+      "sha256": "c7228ded3b699b1e21117d4eff589cc623429ddbe814a425257ff23534dc3e6f"
+    },
+    {
+      "source": "apps/web/src/auth/permissions.js",
+      "target": "src/view/reservation/client/auth/permissions.js",
+      "sha256": "8f6fcd4ac59f652d4526debb969797595162da1c40625e6eb6bda932a20b3ba9"
+    },
+    {
+      "source": "apps/web/src/styles.css",
+      "target": "src/view/reservation/client/styles.css",
+      "sha256": "3ab24eda999482e196cdde9162a8abcb8ff503d7ab323e8906c0d62b289562dd"
+    },
+    {
+      "source": "apps/web/src/modules/reservation/api.js",
+      "target": "src/view/reservation/client/modules/reservation/api.js",
+      "sha256": "c0ec0ebad492103b59c4729e04ed91dfea261d22f1a6a1edd129855be73ad735"
+    },
+    {
+      "source": "apps/web/src/modules/reservation/BookingFields.jsx",
+      "target": "src/view/reservation/client/modules/reservation/BookingFields.jsx",
+      "sha256": "c06a01e5475086d87bb23beb943e6e03ae307c09f9744f04e9ce9ed5660e1fbe"
+    },
+    {
+      "source": "apps/web/src/modules/reservation/NotificationsPage.jsx",
+      "target": "src/view/reservation/client/modules/reservation/NotificationsPage.jsx",
+      "sha256": "726da1a9dbda6a12df275219ab2b1386b512dd6969e6d038ab9b82114aa0820f"
+    },
+    {
+      "source": "apps/web/src/modules/reservation/ReservationDetailModal.jsx",
+      "target": "src/view/reservation/client/modules/reservation/ReservationDetailModal.jsx",
+      "sha256": "f49baeab6fa6e382ac2eaad0716c17972e0884c98e98d2821bb733d4c99e38d1"
+    },
+    {
+      "source": "apps/web/src/modules/reservation/ReservationsPage.jsx",
+      "target": "src/view/reservation/client/modules/reservation/ReservationsPage.jsx",
+      "sha256": "c154d68b3e4de6aa74bc484a861c9ed862323c7d9e63d07ce1bad894292defb8"
+    },
+    {
+      "source": "apps/web/src/modules/reservation/rules.js",
+      "target": "src/view/reservation/client/modules/reservation/rules.js",
+      "sha256": "dcb1192b64818cd3511ea70b604b1636cceafc54f307c68ed0dd76798326e30f"
+    },
+    {
+      "source": "apps/web/src/modules/reservation/TableSchedulePage.jsx",
+      "target": "src/view/reservation/client/modules/reservation/TableSchedulePage.jsx",
+      "sha256": "37e8194b642ae40e81c1e041f9272ffb8bcbac7736d08560cbd111dda922dc61"
+    }
+  ]
+}

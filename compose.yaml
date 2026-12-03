@@ -1,0 +1,62 @@
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-restaurant_mvc}
+      MYSQL_USER: ${DB_USER:-restaurant}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-restaurant_dev_password}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-local_root_password}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci", "--default-time-zone=+00:00", "--log-bin-trust-function-creators=1"]
+    volumes:
+      - restaurant_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -u$$MYSQL_USER -D$$MYSQL_DATABASE -e 'SELECT 1'"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+  db-ui:
+    image: phpmyadmin:5.2
+    ports:
+      - "127.0.0.1:${DB_UI_PORT:-8080}:80"
+    environment:
+      PMA_HOST: db
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+  app:
+    build: .
+    ports:
+      - "${PORT:-3070}:3070"
+    environment:
+      NODE_ENV: production
+      PORT: 3070
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-restaurant_mvc}
+      DB_USER: ${DB_USER:-restaurant}
+      DB_PASSWORD: ${DB_PASSWORD:-restaurant_dev_password}
+      SEED_DEMO: ${SEED_DEMO:-true}
+      SEED_PASSWORD: ${SEED_PASSWORD:-DemoPassword123!}
+      BOOTSTRAP_SNAPSHOT_FILE: ${BOOTSTRAP_SNAPSHOT_FILE:-database/snapshots/team-demo.sql}
+      SESSION_SECRET: ${SESSION_SECRET:-local_inventory_session_secret_change_for_deployment}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:3000}
+      VNP_TMN_CODE: ${VNP_TMN_CODE:-}
+      VNP_HASH_SECRET: ${VNP_HASH_SECRET:-}
+      VNP_BANK_CODE: ${VNP_BANK_CODE-VNPAYQR}
+      VNP_RETURN_URL: ${VNP_RETURN_URL:-}
+      VNP_SANDBOX_RETURN_FALLBACK: ${VNP_SANDBOX_RETURN_FALLBACK:-false}
+      PAYMENT_WORKSPACE_URL: ${PAYMENT_WORKSPACE_URL:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+volumes:
+  restaurant_data:

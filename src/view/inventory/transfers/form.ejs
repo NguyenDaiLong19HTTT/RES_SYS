@@ -1,0 +1,81 @@
+<%- include('../partials/header') %>
+<%
+  // Form dùng chung cho TẠO (UC20, request = null) và CẬP NHẬT (UC22, request = yêu cầu đang sửa).
+  const rowErrors = errors.rows || {};
+  let rows = values.items;
+  if (!rows || rows.length === 0) {
+    rows = [{}]; // luôn có ít nhất một dòng trống để nhập
+  }
+  const isEditing = Boolean(request);
+%>
+<div class="page-head">
+  <div>
+    <h1><%= isEditing ? 'Cập nhật yêu cầu ' + request.code : 'Tạo yêu cầu điều phối' %></h1>
+    <p class="muted">
+      <% if (isEditing) { %>
+        Thêm nguyên liệu, sửa số lượng, bỏ nguyên liệu hoặc đổi lý do. Yêu cầu vẫn ở trạng thái “Chờ duyệt”.
+      <% } else { %>
+        Chọn các nguyên liệu cần điều phối, nhập số lượng và lý do rồi gửi chủ chuỗi duyệt.
+      <% } %>
+    </p>
+  </div>
+</div>
+
+<form method="post" action="<%= isEditing ? '/transfers/' + request.id : '/transfers' %>" class="card form" id="transfer-form" novalidate>
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <%# version: dùng cho khóa lạc quan khi cập nhật (UC22 11.8) %>
+  <% if (isEditing) { %>
+    <input type="hidden" name="version" value="<%= request.version %>">
+  <% } %>
+
+  <label class="field <%= errors.reason ? 'invalid' : '' %>">Lý do điều phối *
+    <textarea name="reason" rows="2" maxlength="<%= limits.reasonMax %>" placeholder="Ví dụ: chuẩn bị tiệc cuối tuần, thiếu thịt bò"><%= values.reason %></textarea>
+    <% if (errors.reason) { %><small class="field-error"><%= errors.reason %></small><% } %>
+  </label>
+
+  <div class="field">
+    <span>Nguyên liệu *</span>
+    <div class="item-rows" id="item-rows">
+      <% rows.forEach((row, index) => { %>
+        <div class="item-row <%= rowErrors[index] ? 'invalid' : '' %>">
+          <select name="items[<%= index %>][ingredientId]" aria-label="Nguyên liệu dòng <%= index + 1 %>">
+            <option value="">— Chọn nguyên liệu —</option>
+            <% ingredients.forEach((ingredient) => { %>
+              <option value="<%= ingredient.id %>" <%= String(row.ingredientId) === String(ingredient.id) ? 'selected' : '' %>><%= ingredient.name %> (<%= ingredient.unit %>)</option>
+            <% }) %>
+          </select>
+          <input name="items[<%= index %>][quantity]" value="<%= row.quantity || '' %>" class="qty-input" inputmode="decimal"
+                 pattern="[0-9]+([.][0-9]{1,2})?" maxlength="14" autocomplete="off" placeholder="Số lượng" aria-label="Số lượng dòng <%= index + 1 %>">
+          <input name="items[<%= index %>][note]" value="<%= row.note || '' %>" maxlength="<%= limits.noteMax %>" placeholder="Ghi chú (tùy chọn)">
+          <button type="button" class="icon-button remove-row" aria-label="Bỏ dòng <%= index + 1 %>">✕</button>
+          <% if (rowErrors[index]) { %><small class="field-error row-error"><%= rowErrors[index] %></small><% } %>
+        </div>
+      <% }) %>
+    </div>
+    <% if (errors.items) { %><small class="field-error"><%= errors.items %></small><% } %>
+    <button type="button" class="btn btn-ghost btn-sm" id="add-row">+ Thêm nguyên liệu</button>
+
+    <%# Mẫu một dòng trống; script inventory-transfer-form.js sao chép khi bấm "+ Thêm nguyên liệu". %>
+    <template id="row-template">
+      <div class="item-row">
+        <select name="items[__i__][ingredientId]" aria-label="Nguyên liệu">
+          <option value="">— Chọn nguyên liệu —</option>
+          <% ingredients.forEach((ingredient) => { %>
+            <option value="<%= ingredient.id %>"><%= ingredient.name %> (<%= ingredient.unit %>)</option>
+          <% }) %>
+        </select>
+        <input name="items[__i__][quantity]" class="qty-input" inputmode="decimal" pattern="[0-9]+([.][0-9]{1,2})?"
+               maxlength="14" autocomplete="off" placeholder="Số lượng" aria-label="Số lượng">
+        <input name="items[__i__][note]" maxlength="<%= limits.noteMax %>" placeholder="Ghi chú (tùy chọn)">
+        <button type="button" class="icon-button remove-row" aria-label="Bỏ dòng">✕</button>
+      </div>
+    </template>
+  </div>
+
+  <div class="form-actions">
+    <a class="btn btn-ghost" href="<%= isEditing ? '/transfers/' + request.id : '/transfers' %>">Quay lại</a>
+    <button type="submit" class="btn btn-primary"><%= isEditing ? 'Xác nhận cập nhật' : 'Gửi duyệt' %></button>
+  </div>
+</form>
+<script src="/js/inventory-transfer-form.js"></script>
+<%- include('../partials/footer') %>

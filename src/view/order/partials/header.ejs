@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#173e35">
+  <title><%= title %> · Bếp Việt</title>
+  <link rel="stylesheet" href="/css/order.css">
+</head>
+<body>
+<header class="app-header">
+  <a class="brand" href="/orders"><span class="brand-mark">♧</span><span>Bếp Việt<small>ORDER TẠI BÀN</small></span></a>
+  <% if (user) { %>
+    <div class="account"><span><strong><%= user.displayName %></strong><small><%= user.role === 'MANAGER' ? 'Quản lý' : 'Nhân viên phục vụ' %></small></span>
+      <form method="post" action="/orders/logout"><input type="hidden" name="_csrf" value="<%= typeof csrfToken === 'undefined' ? '' : csrfToken %>"><button class="logout" type="submit">Đăng xuất</button></form>
+    </div>
+  <% } %>
+</header>
+<main class="page-shell">

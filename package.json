@@ -1,0 +1,39 @@
+{
+  "name": "restaurant-mvc",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "build:reservation": "node scripts/build-reservation.mjs",
+    "data:export": "node scripts/export-team-data.mjs",
+    "team:package": "node scripts/package-team.mjs",
+    "db:migrate": "node database/migrate.js",
+    "db:seed": "node database/seed.js",
+    "test": "node --test --test-concurrency=1 tests/*.test.js",
+    "test:ui": "node scripts/check-ui.mjs",
+    "test:orders:mysql": "node scripts/check-order-mysql.mjs",
+    "test:payments:mysql": "node scripts/check-payment-mysql.mjs",
+    "test:payments:ui": "node scripts/check-payment-ui.mjs",
+    "test:reservations:mysql": "node scripts/check-reservation-mysql.mjs",
+    "test:reservations:ui": "node scripts/check-reservation-ui.mjs",
+    "test:inventory:mysql": "node scripts/check-inventory-mysql.mjs"
+  },
+  "dependencies": {
+    "dotenv": "^17.2.3",
+    "ejs": "^3.1.10",
+    "express": "^5.1.0",
+    "express-session": "^1.18.1",
+    "helmet": "^8.0.0",
+    "mysql2": "^3.15.3",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.64.1",
+    "esbuild": "^0.28.2",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.30.6"
+  }
+}

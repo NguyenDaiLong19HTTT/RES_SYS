@@ -1,0 +1,77 @@
+<%- include('../partials/header') %>
+<%# Chi tiết phiếu xuất (UC23 bước 7) / phiếu nhập (UC24 bước 7). kind = 'export' hoặc 'import'. %>
+<div class="page-head">
+  <div>
+    <h1><%= copy.title %> <%= slip.code %></h1>
+    <p class="muted">Yêu cầu <a href="/transfers/<%= slip.request_id %>"><%= slip.request_code %></a> · <%= slip.request_reason %></p>
+  </div>
+  <%- include('../partials/status', { status: slip.status, labels: statusLabels }) %>
+</div>
+
+<section class="card">
+  <dl class="info">
+    <% if (kind === 'export') { %>
+      <dt>Chi nhánh nhận</dt>
+      <dd><%= slip.requester_name %></dd>
+      <dt>Xuất từ kho</dt>
+      <dd><%= slip.warehouse_name %> (<%= slip.supplier_name %>)</dd>
+    <% } else { %>
+      <dt>Chi nhánh gửi</dt>
+      <dd><%= slip.supplier_name %> · <%= slip.supplier_warehouse_name %></dd>
+      <dt>Kho nhận</dt>
+      <dd><%= slip.warehouse_name %></dd>
+    <% } %>
+
+    <% if (slip.status === 'CONFIRMED') { %>
+      <dt>Xác nhận</dt>
+      <dd><%= slip.confirmed_by_name %> lúc <%= dateTime(slip.confirmed_at) %></dd>
+    <% } %>
+  </dl>
+</section>
+
+<section class="card">
+  <h2>Nguyên liệu trên phiếu</h2>
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Nguyên liệu</th>
+        <th class="num">Số lượng</th>
+        <% if (slip.status === 'PENDING') { %>
+          <th class="num">Tồn hiện tại</th>
+          <th class="num">Sau khi <%= kind === 'export' ? 'xuất' : 'nhập' %></th>
+        <% } %>
+      </tr>
+    </thead>
+    <tbody>
+      <% slip.lines.forEach((line) => { %>
+        <tr class="<%= line.short ? 'row-low' : '' %>">
+          <td><%= line.ingredient_name %></td>
+          <td class="num"><b><%= qty(line.quantity) %></b> <%= line.unit %></td>
+          <% if (slip.status === 'PENDING') { %>
+            <td class="num"><%= qty(line.current) %></td>
+            <td class="num <%= line.short ? 'text-bad' : '' %>"><%= qty(line.after) %><%= line.short ? ' (thiếu)' : '' %></td>
+          <% } %>
+        </tr>
+      <% }) %>
+    </tbody>
+  </table>
+
+  <% if (slip.hasShortage) { %>
+    <p class="alert alert-bad">
+      Kho không còn đủ nguyên liệu để xuất (xem dòng “thiếu”). Hệ thống không trừ nguyên liệu nào;
+      phiếu giữ trạng thái “Chờ xuất” và chỉ xác nhận được khi kho đủ toàn bộ danh sách.
+    </p>
+  <% } %>
+</section>
+
+<% if (slip.canConfirm) { %>
+  <form method="post" action="/slips/<%= kind %>/<%= slip.id %>/confirm" class="card form">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <p class="muted">Xác nhận đúng nguyên liệu và số lượng trên phiếu. Hệ thống ghi biến động tồn kho đúng một lần.</p>
+    <div class="form-actions">
+      <a class="btn btn-ghost" href="/slips/<%= kind %>">Quay lại</a>
+      <button type="submit" class="btn btn-primary" <%= slip.hasShortage ? 'disabled' : '' %>><%= copy.action %></button>
+    </div>
+  </form>
+<% } %>
+<%- include('../partials/footer') %>

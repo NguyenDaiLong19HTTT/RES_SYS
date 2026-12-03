@@ -1,0 +1,192 @@
+<%- include('../partials/header') %>
+<%
+  // Thanh tiến trình: 4 bước theo trình tự trạng thái (BR083).
+  const steps = [
+    ['PENDING_APPROVAL', 'Tạo yêu cầu'],
+    ['APPROVED', 'Chủ chuỗi duyệt'],
+    ['EXPORTED', 'Chi nhánh cấp xuất kho'],
+    ['IMPORTED', 'Chi nhánh yêu cầu nhập kho'],
+  ];
+  const isRejected = request.status === 'REJECTED';
+  let reachedStep = 0;
+  for (let i = 0; i < steps.length; i++) {
+    if (steps[i][0] === request.status) reachedStep = i;
+  }
+%>
+
+<div class="page-head">
+  <div>
+    <h1>Yêu cầu <%= request.code %></h1>
+    <p class="muted"><%= request.requester_name %> · tạo bởi <%= request.created_by_name %> lúc <%= dateTime(request.created_at) %></p>
+  </div>
+  <%- include('../partials/status', { status: request.status, labels: statusLabels }) %>
+</div>
+
+<ol class="timeline">
+  <% steps.forEach((step, index) => { %>
+    <% const failed = isRejected && index === 1; %>
+    <li class="<%= index <= reachedStep ? 'done' : '' %> <%= failed ? 'failed' : '' %>">
+      <span class="dot"></span><%= failed ? 'Bị từ chối' : step[1] %>
+    </li>
+  <% }) %>
+</ol>
+
+<div class="grid-2">
+  <section class="card">
+    <h2>Thông tin</h2>
+    <dl class="info">
+      <dt>Chi nhánh yêu cầu</dt>
+      <dd><%= request.requester_name %></dd>
+
+      <dt>Chi nhánh cấp</dt>
+      <dd><%= request.supplier_name ? request.supplier_name + ' · ' + request.supplier_warehouse_name : '—' %></dd>
+
+      <dt>Lý do</dt>
+      <dd><%= request.reason %></dd>
+
+      <% if (request.rejection_reason) { %>
+        <dt>Lý do từ chối</dt>
+        <dd class="text-bad"><%= request.rejection_reason %></dd>
+      <% } %>
+
+      <% if (exportSlip) { %>
+        <dt>Phiếu xuất</dt>
+        <dd>
+          <a href="/slips/export/<%= exportSlip.id %>"><%= exportSlip.code %></a>
+          · <%= exportSlip.status === 'CONFIRMED' ? 'Đã xuất' : 'Chờ xuất' %>
+        </dd>
+      <% } %>
+
+      <% if (importSlip) { %>
+        <dt>Phiếu nhập</dt>
+        <dd>
+          <a href="/slips/import/<%= importSlip.id %>"><%= importSlip.code %></a>
+          · <%= importSlip.status === 'CONFIRMED' ? 'Đã nhập vào ' + importSlip.warehouse_name : 'Chờ nhập' %>
+        </dd>
+      <% } %>
+    </dl>
+  </section>
+
+  <section class="card">
+    <h2>Danh sách nguyên liệu</h2>
+    <table class="table compact">
+      <thead>
+        <tr><th>Nguyên liệu</th><th class="num">Số lượng</th><th>Ghi chú</th></tr>
+      </thead>
+      <tbody>
+        <% request.items.forEach((item) => { %>
+          <tr>
+            <td><%= item.ingredient_name %></td>
+            <td class="num"><b><%= qty(item.quantity) %></b> <%= item.unit %></td>
+            <td class="muted"><%= item.note || '—' %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </section>
+</div>
+
+<%# UC25 bước 5–7: chủ chuỗi chọn chi nhánh cung cấp rồi duyệt. %>
+<% if (actions.includes('APPROVE')) { %>
+  <form method="post" action="/transfers/<%= request.id %>/approve" class="card form" id="duyet">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="version" value="<%= request.version %>">
+
+    <h2>Chọn chi nhánh cung cấp</h2>
+    <p class="muted">
+      Tồn khả dụng = tồn hiện tại trừ phần đã duyệt cho yêu cầu khác nhưng chưa xuất.
+      Chi nhánh đáp ứng khi sau khi cấp, <b>mọi</b> nguyên liệu vẫn không thấp hơn mức tồn tối thiểu.
+      Hệ thống kiểm tra lại ngay khi duyệt.
+    </p>
+
+    <% if (!anyEligible) { %>
+      <p class="alert alert-bad">Không có chi nhánh đáp ứng đủ yêu cầu. Bạn chỉ có thể từ chối yêu cầu này.</p>
+    <% } %>
+
+    <div class="supplier-grid">
+      <% suppliers.forEach((branch) => { %>
+        <div class="supplier <%= branch.eligible ? '' : 'off' %>">
+          <label class="warehouse <%= branch.eligible ? '' : 'disabled' %>">
+            <input type="radio" name="supplierBranchId" value="<%= branch.id %>" <%= branch.eligible ? '' : 'disabled' %> required>
+            <span>
+              <b><%= branch.name %></b>
+              <span class="badge badge-<%= branch.eligible ? 'ok' : 'muted' %>"><%= branch.eligible ? 'Đáp ứng' : 'Không đáp ứng' %></span>
+              <small class="muted"><%= branch.warehouseName %></small>
+              <% branch.lines.forEach((line) => { %>
+                <small class="<%= line.ok ? 'ok' : 'missing' %>">
+                  <%= line.ok ? '✓' : '✗' %> <%= line.ingredient_name %>:
+                  khả dụng <%= qty(line.available) %>, cần <%= qty(line.quantity) %>,
+                  còn lại <%= qty(line.remaining) %> / tối thiểu <%= qty(line.min_quantity) %> <%= line.unit %>
+                  <% if (Number(line.reserved) > 0) { %>(đã giữ cho yêu cầu khác <%= qty(line.reserved) %>)<% } %>
+                </small>
+              <% }) %>
+            </span>
+          </label>
+        </div>
+      <% }) %>
+    </div>
+
+    <div class="form-actions">
+      <button type="submit" class="btn btn-primary" <%= anyEligible ? '' : 'disabled' %>>Duyệt yêu cầu</button>
+    </div>
+  </form>
+<% } %>
+
+<% if (actions.length > 0) { %>
+  <section class="card actions-card">
+    <h2>Thao tác</h2>
+
+    <%# UC22: cập nhật %>
+    <% if (actions.includes('EDIT')) { %>
+      <div class="action-row">
+        <a class="btn btn-ghost" href="/transfers/<%= request.id %>/edit">Cập nhật yêu cầu</a>
+      </div>
+    <% } %>
+
+    <%# UC25 nhánh 7.1: từ chối kèm lý do %>
+    <% if (actions.includes('REJECT')) { %>
+      <details class="confirm-box">
+        <summary class="btn btn-danger-ghost">Từ chối yêu cầu</summary>
+        <form method="post" action="/transfers/<%= request.id %>/reject" class="form">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <input type="hidden" name="version" value="<%= request.version %>">
+          <label>Lý do từ chối * <small class="muted">(5–500 ký tự, chi nhánh yêu cầu sẽ thấy)</small>
+            <textarea name="rejectionReason" rows="2" maxlength="500" required minlength="5"></textarea>
+          </label>
+          <button type="submit" class="btn btn-danger">Xác nhận từ chối</button>
+        </form>
+      </details>
+    <% } %>
+
+    <%# UC21: xóa sau hộp xác nhận %>
+    <% if (actions.includes('DELETE')) { %>
+      <details class="confirm-box">
+        <summary class="btn btn-danger-ghost">Xóa yêu cầu</summary>
+        <form method="post" action="/transfers/<%= request.id %>/delete" class="form">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <input type="hidden" name="version" value="<%= request.version %>">
+          <p><b>Xóa yêu cầu <%= request.code %>?</b> Toàn bộ danh sách nguyên liệu sẽ bị xóa theo. Nội dung vẫn được lưu trong nhật ký thao tác.</p>
+          <button type="submit" class="btn btn-danger">Xác nhận xóa</button>
+        </form>
+      </details>
+    <% } %>
+  </section>
+<% } %>
+
+<section class="card">
+  <h2>Nhật ký thao tác</h2>
+  <ul class="history">
+    <% history.forEach((entry) => { %>
+      <li>
+        <span class="muted"><%= dateTime(entry.created_at) %></span>
+        <span>
+          <b><%= actionLabels[entry.action] || entry.action %></b>
+          · <%= entry.actor_name %> (<%= roleLabel(entry.actor_role) %><%= entry.actor_branch_name ? ' · ' + entry.actor_branch_name : '' %>)
+        </span>
+      </li>
+    <% }) %>
+  </ul>
+</section>
+
+<p><a href="/transfers">← Danh sách điều phối</a></p>
+<%- include('../partials/footer') %>

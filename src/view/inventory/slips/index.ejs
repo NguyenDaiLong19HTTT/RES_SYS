@@ -1,0 +1,44 @@
+<%- include('../partials/header') %>
+<div class="page-head">
+  <div>
+    <h1><%= copy.title %></h1>
+    <p class="muted">
+      <%= kind === 'export'
+        ? 'Phiếu do chủ chuỗi tạo khi duyệt; chi nhánh được chọn cấp hàng xác nhận xuất kho.'
+        : 'Phiếu tự tạo khi chi nhánh cấp xuất kho xong; chi nhánh yêu cầu xác nhận nhập kho.' %>
+    </p>
+  </div>
+</div>
+<form method="get" class="filters">
+  <label>Trạng thái
+    <select name="status">
+      <option value="PENDING" <%= status === 'PENDING' ? 'selected' : '' %>><%= statusLabels.PENDING %></option>
+      <option value="CONFIRMED" <%= status === 'CONFIRMED' ? 'selected' : '' %>><%= statusLabels.CONFIRMED %></option>
+      <option value="" <%= !status ? 'selected' : '' %>>Tất cả</option>
+    </select>
+  </label>
+  <button type="submit" class="btn btn-ghost">Lọc</button>
+</form>
+
+<% if (!slips.length) { %>
+  <section class="card"><p class="empty"><%= kind === 'export' ? 'Không có phiếu xuất kho nào.' : 'Không có phiếu nhập nào đang chờ.' %></p></section>
+<% } %>
+<div class="slip-grid">
+  <% slips.forEach((s) => { %>
+    <article class="card slip">
+      <header>
+        <a href="/slips/<%= kind %>/<%= s.id %>"><b><%= s.code %></b></a>
+        <%- include('../partials/status', { status: s.status, labels: statusLabels }) %>
+      </header>
+      <p class="muted">Yêu cầu <a href="/transfers/<%= s.request_id %>"><%= s.request_code %></a> ·
+        <%= kind === 'export' ? 'Chi nhánh nhận: ' + s.requester_name : 'Chi nhánh gửi: ' + s.supplier_name %></p>
+      <ul class="slip-items">
+        <% s.items.forEach((i) => { %><li><%= i.ingredient_name %> <b><%= qty(i.quantity) %></b> <%= i.unit %></li><% }) %>
+      </ul>
+      <% if (s.status === 'PENDING' && user.role === 'QUAN_LY_CHI_NHANH' && String(user.branchId) === s.branch_id) { %>
+        <a class="btn btn-primary btn-sm" href="/slips/<%= kind %>/<%= s.id %>"><%= copy.action %></a>
+      <% } %>
+    </article>
+  <% }) %>
+</div>
+<%- include('../partials/footer') %>

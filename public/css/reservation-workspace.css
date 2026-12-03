@@ -1,0 +1,5 @@
+.module-reservation .reservation-content{padding:28px 34px;width:100%;min-width:0}
+.module-reservation .reservation-content .page-header h1{font-size:24px}
+.module-reservation .ws-topbar{position:relative;top:auto;z-index:5}
+.module-reservation .ws-sidebar-close{padding:0;border:0}
+@media(max-width:800px){.module-reservation .reservation-content{padding:22px 17px}.module-reservation .filters{flex-wrap:wrap}}

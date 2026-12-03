@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= title %> · Nhà hàng</title>
+  <link rel="stylesheet" href="/css/inventory.css">
+  <link rel="stylesheet" href="/css/workspace.css">
+  <script src="/js/workspace-events.js" defer></script>
+</head>
+<body class="workspace-page module-inventory">
+<% const activeKey=typeof active!=='undefined'?active:'transfers'; %>
+<div class="workspace">
+  <%- renderSidebar(user,activeKey,{csrfToken}) %>
+  <div class="main-column">
+    <%- renderTopbar(user,title) %>
+    <main class="ws-content">
+    <% if(user.role==='CHU_CHUOI') { %>
+      <nav class="ws-section-tabs" aria-label="Điều phối nguyên liệu">
+        <% [['transfers','/transfers','Yêu cầu điều phối'],['stock','/stock','Tồn kho'],['export','/slips/export','Phiếu xuất'],['import','/slips/import','Phiếu nhập']].forEach(([key,href,label])=>{ %>
+          <a href="<%= href %>" <%- key===activeKey?'aria-current="page"':'' %>><%= label %></a>
+        <% }) %>
+      </nav>
+    <% } %>
+    <% if(flash) { %>
+      <div class="alert alert-<%= flash.type==='success'?'ok':'bad' %>" role="<%= flash.type==='success'?'status':'alert' %>">
+        <p><%= flash.message %></p>
+        <% if(flash.shortages?.length) { %><ul><% flash.shortages.forEach(s=>{ %><li><%= s.name %>: cần <b><%= qty(s.required) %></b>, còn <b><%= qty(s.available) %></b> <%= s.unit %></li><% }) %></ul><% } %>
+      </div>
+    <% } %>

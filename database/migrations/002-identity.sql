@@ -1,0 +1,24 @@
+CREATE TABLE IF NOT EXISTS branches (
+  id CHAR(36) PRIMARY KEY,
+  name VARCHAR(150) NOT NULL,
+  status ENUM('ACTIVE','INACTIVE') NOT NULL DEFAULT 'ACTIVE'
+);
+CREATE TABLE IF NOT EXISTS accounts (
+  id CHAR(36) PRIMARY KEY,
+  employee_id CHAR(36) NULL UNIQUE,
+  branch_id CHAR(36) NULL,
+  email VARCHAR(255) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL,
+  role ENUM('CHU_CHUOI','QUAN_LY_CHI_NHANH','NHAN_VIEN_PHUC_VU','NHAN_VIEN_TIEP_NHAN','NHAN_VIEN_BEP') NOT NULL,
+  status ENUM('ACTIVE','INACTIVE') NOT NULL DEFAULT 'ACTIVE',
+  token_version INT NOT NULL DEFAULT 1,
+  FOREIGN KEY (employee_id) REFERENCES employees(id),
+  FOREIGN KEY (branch_id) REFERENCES branches(id)
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash CHAR(64) PRIMARY KEY,
+  account_id CHAR(36) NOT NULL,
+  expires_at DATETIME NOT NULL,
+  FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE,
+  INDEX (expires_at)
+);

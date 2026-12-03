@@ -1,0 +1,24 @@
+import {execFileSync} from 'node:child_process';
+import {existsSync,mkdirSync,writeFileSync} from 'node:fs';
+import {join,resolve} from 'node:path';
+import {createHash} from 'node:crypto';
+const localDocker=join(process.env.LOCALAPPDATA||'','Programs/DockerDesktop/resources/bin/docker.exe');
+const docker=process.env.DOCKER_BIN||(process.platform==='win32'&&existsSync(localDocker)?localDocker:'docker');
+const run=command=>execFileSync(docker,['compose','exec','-T','db','sh','-c',command],{encoding:'utf8',maxBuffer:64*1024*1024,stdio:['ignore','pipe','pipe']});
+const tables=run('MYSQL_PWD="$MYSQL_PASSWORD" mysql -u"$MYSQL_USER" -D"$MYSQL_DATABASE" --batch --skip-column-names -e "SHOW TABLES"').trim().split(/\r?\n/).filter(Boolean);
+const sessionTables=['sessions','inventory_web_sessions'].filter(table=>tables.includes(table));
+const ignored=[...sessionTables,'snapshot_import_state'];
+const flags='--single-transaction --set-gtid-purged=OFF --no-tablespaces --column-statistics=0 --default-character-set=utf8mb4 --hex-blob --skip-comments --skip-add-drop-table --skip-add-locks --skip-extended-insert';
+const ignoreFlags=ignored.map(table=>`--ignore-table="$MYSQL_DATABASE.${table}"`).join(' ');
+let sql=run(`MYSQL_PWD="$MYSQL_PASSWORD" mysqldump -u"$MYSQL_USER" ${flags} ${ignoreFlags} "$MYSQL_DATABASE"`);
+if(sessionTables.length)sql+='\n'+run(`MYSQL_PWD="$MYSQL_PASSWORD" mysqldump -u"$MYSQL_USER" ${flags} --no-data "$MYSQL_DATABASE" ${sessionTables.join(' ')}`);
+// Use the receiving database user for triggers; never import an old host/user definer.
+sql=sql.split('\n').map(line=>/^\s*(?:\/\*!|CREATE\s)/i.test(line)?line.replace(/DEFINER=`(?:[^`]|``)+`@`(?:[^`]|``)+`/g,''):line).join('\n');
+if(/^(?:CREATE DATABASE|USE\s)/mi.test(sql))throw new Error('Snapshot must not create or select a different database.');
+const tableCounts=Object.fromEntries([...sql.matchAll(/^CREATE TABLE `([^`]+)`/gm)].map(match=>[match[1],0]));
+for(const match of sql.matchAll(/^INSERT INTO `([^`]+)`/gm))tableCounts[match[1]]=(tableCounts[match[1]]||0)+1;
+for(const table of sessionTables)if(tableCounts[table]!==0)throw new Error('Login sessions must not be exported.');
+const manifest={format:1,createdAt:new Date().toISOString(),createdAtVietnam:new Intl.DateTimeFormat('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',dateStyle:'full',timeStyle:'long'}).format(new Date()),sha256:createHash('sha256').update(sql).digest('hex'),excludedData:sessionTables,tableCounts};
+const directory=resolve('database/snapshots');mkdirSync(directory,{recursive:true});
+writeFileSync(join(directory,'team-demo.sql'),sql);writeFileSync(join(directory,'team-demo.manifest.json'),JSON.stringify(manifest,null,2)+'\n');
+console.log(JSON.stringify({file:'database/snapshots/team-demo.sql',createdAtVietnam:manifest.createdAtVietnam,tables:Object.keys(tableCounts).length,rows:Object.values(tableCounts).reduce((a,b)=>a+b,0),excludedSessions:sessionTables,bytes:Buffer.byteLength(sql)}));

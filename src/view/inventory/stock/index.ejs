@@ -1,0 +1,72 @@
+<%- include('../partials/header') %>
+<div class="page-head">
+  <div>
+    <h1>Tồn kho</h1>
+    <p class="muted"><%= branch ? branch.name : 'Chưa có chi nhánh' %> · dòng tô màu là nguyên liệu dưới mức tối thiểu</p>
+  </div>
+
+  <%# Chủ chuỗi chọn chi nhánh để xem; quản lý luôn xem chi nhánh của mình. %>
+  <% if (user.role === 'CHU_CHUOI') { %>
+    <form method="get" action="/stock" class="inline-form">
+      <label>Chi nhánh
+        <select name="branchId">
+          <% branches.forEach((item) => { %>
+            <option value="<%= item.id %>" <%= branch && item.id === branch.id ? 'selected' : '' %>><%= item.name %></option>
+          <% }) %>
+        </select>
+      </label>
+      <button type="submit" class="btn btn-ghost">Xem</button>
+    </form>
+  <% } %>
+</div>
+
+<% if (warehouse) { %>
+  <section class="card">
+    <h2><%= warehouse.name %></h2>
+    <table class="table">
+      <thead>
+        <tr><th>Mã</th><th>Nguyên liệu</th><th class="num">Tồn</th><th class="num">Tối thiểu</th><th>Cập nhật</th></tr>
+      </thead>
+      <tbody>
+        <% warehouse.lines.forEach((line) => { %>
+          <tr class="<%= line.low ? 'row-low' : '' %>">
+            <td><%= line.code %></td>
+            <td><%= line.name %></td>
+            <td class="num"><b><%= qty(line.quantity) %></b> <%= line.unit %></td>
+            <td class="num"><%= qty(line.min_quantity) %> <%= line.unit %></td>
+            <td class="muted"><%= dateTime(line.updated_at) %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </section>
+<% } else { %>
+  <section class="card"><p class="empty">Chi nhánh chưa có kho.</p></section>
+<% } %>
+
+<section class="card">
+  <h2>Biến động gần đây</h2>
+  <% if (movements.length === 0) { %>
+    <p class="muted">Chưa có biến động nào từ phiếu xuất/nhập.</p>
+  <% } else { %>
+    <table class="table">
+      <thead>
+        <tr><th>Thời gian</th><th>Kho</th><th>Nguyên liệu</th><th class="num">Thay đổi</th><th class="num">Tồn sau</th><th>Chứng từ</th></tr>
+      </thead>
+      <tbody>
+        <% movements.forEach((movement) => { %>
+          <% const isOut = Number(movement.quantity_delta) < 0; %>
+          <tr>
+            <td class="muted"><%= dateTime(movement.created_at) %></td>
+            <td><%= movement.warehouse_name %></td>
+            <td><%= movement.ingredient_name %></td>
+            <td class="num <%= isOut ? 'delta-out' : 'delta-in' %>"><%= isOut ? '' : '+' %><%= qty(movement.quantity_delta) %> <%= movement.unit %></td>
+            <td class="num"><%= qty(movement.balance_after) %></td>
+            <td><%= movement.source_code || movement.source_type %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  <% } %>
+</section>
+<%- include('../partials/footer') %>

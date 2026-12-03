@@ -1,0 +1,56 @@
+<%- include('../partials/header') %>
+<div class="page-head">
+  <div>
+    <h1>Điều phối nguyên liệu</h1>
+    <p class="muted">
+      <%= user.role === 'CHU_CHUOI'
+        ? 'Duyệt yêu cầu của các chi nhánh và chọn một chi nhánh đủ toàn bộ nguyên liệu để cấp hàng.'
+        : 'Gửi yêu cầu khi thiếu nguyên liệu và theo dõi các yêu cầu liên quan đến chi nhánh.' %>
+    </p>
+  </div>
+  <% if (user.role === 'QUAN_LY_CHI_NHANH') { %><a class="btn btn-primary" href="/transfers/new">+ Tạo yêu cầu điều phối</a><% } %>
+</div>
+
+<form method="get" action="/transfers" class="filters">
+  <label>Trạng thái
+    <select name="status">
+      <option value="" <%= !status ? 'selected' : '' %>>Tất cả</option>
+      <% Object.entries(statusLabels).forEach(([value, label]) => { %>
+        <option value="<%= value %>" <%= status === value ? 'selected' : '' %>><%= label %></option>
+      <% }) %>
+    </select>
+  </label>
+  <% if (user.role === 'QUAN_LY_CHI_NHANH') { %>
+    <label>Liên quan
+      <select name="side">
+        <option value="" <%= !side ? 'selected' : '' %>>Tất cả yêu cầu liên quan</option>
+        <option value="requester" <%= side === 'requester' ? 'selected' : '' %>>Chi nhánh tôi yêu cầu</option>
+        <option value="supplier" <%= side === 'supplier' ? 'selected' : '' %>>Chi nhánh tôi cấp hàng</option>
+      </select>
+    </label>
+  <% } %>
+  <button type="submit" class="btn btn-ghost">Lọc</button>
+</form>
+
+<section class="card">
+  <% if (!requests.length) { %>
+    <p class="empty">Không có yêu cầu điều phối nào<%= status ? ' ở trạng thái “' + statusLabels[status] + '”' : '' %>.</p>
+  <% } else { %>
+    <table class="table">
+      <thead><tr><th>Mã</th><th>Chi nhánh yêu cầu</th><th>Nguyên liệu</th><th>Chi nhánh cấp</th><th>Trạng thái</th><th>Ngày tạo</th></tr></thead>
+      <tbody>
+        <% requests.forEach((r) => { %>
+          <tr>
+            <td><a href="/transfers/<%= r.id %>"><b><%= r.code %></b></a><% if (r.actions.length) { %> <span class="dot" title="Chờ bạn xử lý"></span><% } %></td>
+            <td><%= r.requester_name %></td>
+            <td class="truncate"><%= r.items.map((i) => i.ingredient_name + ' ' + qty(i.quantity) + ' ' + i.unit).join(', ') %></td>
+            <td><%= r.supplier_name || '—' %></td>
+            <td><%- include('../partials/status', { status: r.status, labels: statusLabels }) %></td>
+            <td class="muted"><%= dateTime(r.created_at) %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  <% } %>
+</section>
+<%- include('../partials/footer') %>

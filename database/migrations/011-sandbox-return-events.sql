@@ -1,0 +1,1 @@
+ALTER TABLE payment_gateway_events MODIFY COLUMN source ENUM('IPN','QUERY','RETURN_SANDBOX') NOT NULL;

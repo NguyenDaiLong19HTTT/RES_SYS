@@ -1,0 +1,16 @@
+import {Router} from 'express';
+import {auth,internal,route} from '../middleware/api.js';
+import * as controller from '../controller/staff.controller.js';
+const router=Router();
+router.get('/branches',auth,route(controller.listBranches));
+router.get('/positions',auth,route(controller.listPositions));
+router.get('/branches/:branchId/employees',auth,route(controller.listEmployees));
+router.get('/branches/:branchId/employees/:id',auth,route(controller.getEmployee));
+router.get('/branches/:branchId/employees/validate/field',auth,route(controller.validateField));
+router.get('/branches/:branchId/employees/:id/blockers',auth,route(controller.getBlockers));
+router.post('/branches/:branchId/employees',auth,route(controller.createEmployee));
+router.patch('/branches/:branchId/employees/:id',auth,route(controller.updateEmployee));
+router.delete('/branches/:branchId/employees/:id',auth,route(controller.deactivateEmployee));
+router.get('/internal/employees/:id',internal,route(controller.internalEmployee));
+router.get('/internal/positions/:id',internal,route(controller.internalPosition));
+export default router;

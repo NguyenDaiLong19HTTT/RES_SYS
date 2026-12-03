@@ -1,0 +1,9 @@
+<header class="site-header <%= hero?'site-header-overlay':'' %>">
+  <a class="site-brand" href="/" aria-label="Bếp Việt — Trang chủ"><span class="site-brand-seal" aria-hidden="true">BV<span>✦</span></span><span>BẾP VIỆT<small>VỊ NGON KẾT NỐI</small></span></a>
+  <button class="site-menu-toggle" type="button" aria-label="Mở menu" aria-controls="customer-navigation" aria-expanded="false"><span></span><span></span><span></span></button>
+  <nav id="customer-navigation" class="site-nav" aria-label="Điều hướng khách hàng">
+    <a href="/" <%- active==='home'?'aria-current="page"':'' %>>Trang chủ</a><a href="/#thuc-don">Thực đơn</a><a href="/#chi-nhanh">Chi nhánh</a><a href="/#ve-bep-viet">Về Bếp Việt</a>
+    <a class="site-book-button" href="/dat-ban" <%- active==='booking'?'aria-current="page"':'' %>>Đặt bàn <span aria-hidden="true">↗</span></a>
+    <span class="site-language" lang="vi">VI</span>
+  </nav>
+</header>

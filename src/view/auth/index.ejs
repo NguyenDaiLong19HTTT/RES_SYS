@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Đăng nhập · Nhà hàng</title>
+  <link rel="stylesheet" href="/css/login.css">
+  <script src="/js/login.js" defer></script>
+</head>
+<body>
+  <main class="login-layout">
+    <section class="login-story" aria-label="Hệ thống quản lý nhà hàng">
+      <a class="login-brand" href="/dang-nhap"><span class="brand-mark">N<span>.</span></span><span>NHÀ HÀNG<small>QUẢN TRỊ VẬN HÀNH</small></span></a>
+      <div class="story-copy">
+        <p class="eyebrow">KẾT NỐI TOÀN BỘ HOẠT ĐỘNG</p>
+        <h1>Một hệ thống.<br><em>Mọi vận hành.</em></h1>
+        <p>Quản lý thực đơn, đội ngũ và nguyên liệu trong cùng một không gian làm việc.</p>
+        <div class="story-modules"><span>Thực đơn</span><span>Nhân sự</span><span>Kho & nguyên liệu</span></div>
+      </div>
+      <p class="story-footer">Đồng hành cùng từng chi nhánh, mỗi ngày.</p>
+    </section>
+    <section class="login-panel">
+      <div class="login-card">
+        <p class="eyebrow">CHÀO MỪNG TRỞ LẠI</p>
+        <h2>Đăng nhập</h2>
+        <p class="login-description">Sử dụng tài khoản được cấp để vào không gian làm việc của bạn.</p>
+        <form id="login-form">
+          <label for="login-email">Email</label>
+          <input id="login-email" name="email" type="email" autocomplete="username" placeholder="name@example.com" required>
+          <label for="login-password">Mật khẩu</label>
+          <div class="password-field"><input id="login-password" name="password" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu" required><button type="button" id="toggle-password" aria-label="Hiện mật khẩu" aria-pressed="false">Hiện</button></div>
+          <p id="login-error" class="login-error" role="alert" aria-live="polite"></p>
+          <button class="login-submit" type="submit"><span>Đăng nhập</span><span aria-hidden="true">→</span></button>
+        </form>
+        <p class="login-roles">Dành cho nhân viên, quản lý chi nhánh và chủ chuỗi.</p>
+        <p class="login-roles"><a href="/dat-ban">Đặt bàn tại nhà hàng</a></p>
+      </div>
+      <p class="login-footer">HỆ THỐNG QUẢN LÝ CHUỖI NHÀ HÀNG</p>
+    </section>
+  </main>
+</body>
+</html>
