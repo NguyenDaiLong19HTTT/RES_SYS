@@ -28,8 +28,27 @@ export async function insertDish(connection,dish) {
   await connection.execute('INSERT INTO dishes(id,code,name,normalized_name,category,price_vnd,description,image_url) VALUES (?,?,?,?,?,?,?,?)',[
     dish.id,dish.code,dish.name,normalizeName(dish.name),dish.category,dish.priceVnd,dish.description,dish.imageUrl
   ]);
+  await connection.execute(`INSERT INTO branch_dishes(branch_id,dish_id,is_available,price_vnd)
+    SELECT id,?,1,? FROM branches WHERE status='ACTIVE'`,[dish.id,dish.priceVnd]);
+}
+export async function listDishBranches(dishId,connection=db) {
+  const [rows]=await connection.execute(`SELECT b.id AS branchId,b.name AS branchName,
+      COALESCE(bd.is_available,1) AS isAvailable,COALESCE(bd.price_vnd,d.price_vnd) AS priceVnd
+    FROM branches b CROSS JOIN dishes d
+    LEFT JOIN branch_dishes bd ON bd.branch_id=b.id AND bd.dish_id=d.id
+    WHERE d.id=? AND b.status='ACTIVE' ORDER BY b.name,b.id`,[dishId]);
+  return rows.map(row=>({...row,isAvailable:Boolean(row.isAvailable),priceVnd:Number(row.priceVnd)}));
+}
+export async function saveDishBranches(connection,dishId,branches) {
+  for(const branch of branches) await connection.execute(`INSERT INTO branch_dishes(branch_id,dish_id,is_available,price_vnd)
+    VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE is_available=VALUES(is_available),price_vnd=VALUES(price_vnd)`,
+    [branch.branchId,dishId,branch.isAvailable?1:0,branch.priceVnd]);
 }
 export async function updateDish(connection,id,dish) {
+  if(dish.priceVnd!==undefined) {
+    const [[current]]=await connection.execute('SELECT price_vnd FROM dishes WHERE id=? FOR UPDATE',[id]);
+    if(current&&Number(current.price_vnd)!==Number(dish.priceVnd)) await connection.execute('UPDATE branch_dishes SET price_vnd=? WHERE dish_id=? AND price_vnd=?',[dish.priceVnd,id,current.price_vnd]);
+  }
   await connection.execute('UPDATE dishes SET name=?,normalized_name=?,category=?,price_vnd=?,description=?,image_url=?,version=version+1 WHERE id=?',[
     dish.name,normalizeName(dish.name),dish.category,dish.priceVnd,dish.description,dish.imageUrl,id
   ]);

@@ -36,13 +36,14 @@ async function loadList() {
     if (sequence !== listSequence || !account) return;
     dishes = response.data; total = response.meta.total;
     if (!dishes.length && page > 1) { page--; return loadList(); }
-    document.querySelector('#dish-rows').innerHTML = dishes.map(d => `<tr><td><button class="dish-name" data-detail="${d.id}">${image(d)}<span><strong>${esc(d.name)}</strong><small title="${esc(d.code)}">${esc(d.code)}</small></span></button></td><td><span class="category">${esc(d.category)}</span></td><td class="price">${money(d.priceVnd)}</td><td><span class="badge ${d.status === 'ACTIVE' ? 'active' : 'deleted'}">${d.status === 'ACTIVE' ? 'Đang bán' : 'Đã xóa'}</span></td><td class="actions"><button class="text-button" data-detail="${d.id}" aria-label="Xem ${esc(d.name)}">Xem</button>${owner() && d.status === 'ACTIVE' ? `<button class="text-button" data-edit="${d.id}" aria-label="Sửa ${esc(d.name)}">Sửa</button><button class="text-button danger" data-delete="${d.id}" aria-label="Xóa ${esc(d.name)}">Xóa</button>` : ''}</td></tr>`).join('');
+    document.querySelector('#dish-rows').innerHTML = dishes.map(d => `<tr><td><button class="dish-name" data-detail="${d.id}">${image(d)}<span><strong>${esc(d.name)}</strong><small title="${esc(d.code)}">${esc(d.code)}</small></span></button></td><td><span class="category">${esc(d.category)}</span></td><td class="price">${money(d.priceVnd)}</td><td><span class="badge ${d.status === 'ACTIVE' ? 'active' : 'deleted'}">${d.status === 'ACTIVE' ? 'Đang bán' : 'Đã xóa'}</span></td><td class="actions"><button class="text-button" data-detail="${d.id}" aria-label="Xem ${esc(d.name)}">Xem</button>${owner() && d.status === 'ACTIVE' ? `<button class="text-button" data-branches="${d.id}" aria-label="Cấu hình chi nhánh ${esc(d.name)}">Chi nhánh</button><button class="text-button" data-edit="${d.id}" aria-label="Sửa ${esc(d.name)}">Sửa</button><button class="text-button danger" data-delete="${d.id}" aria-label="Xóa ${esc(d.name)}">Xóa</button>` : ''}</td></tr>`).join('');
     message.textContent = dishes.length ? '' : 'Chưa có món ăn phù hợp. Hãy thử từ khóa khác hoặc thêm món mới.';
     document.querySelector('#result-count').textContent = `Hiển thị ${total ? (page - 1) * 10 + 1 : 0}–${Math.min(page * 10, total)} trong ${total} món ăn`;
     document.querySelector('#page-label').textContent = ` ${page} / ${Math.max(1, Math.ceil(total / 10))} `;
     document.querySelector('#previous').disabled = page === 1; document.querySelector('#next').disabled = page * 10 >= total;
     document.querySelectorAll('[data-detail]').forEach(b => b.onclick = () => openDetail(b.dataset.detail));
     document.querySelectorAll('[data-edit]').forEach(b => b.onclick = async () => { try { openForm((await api(`/dishes/${b.dataset.edit}`)).data); } catch (err) { toast(err.message); } });
+    document.querySelectorAll('[data-branches]').forEach(b => b.onclick = () => openBranchSettings(b.dataset.branches));
     document.querySelectorAll('[data-delete]').forEach(b => b.onclick = () => confirmDelete(dishes.find(d => d.id === b.dataset.delete)));
     document.querySelectorAll('.dish-image').forEach(img => img.onerror = () => img.replaceWith(Object.assign(document.createElement('span'), { className: 'dish-placeholder', textContent: '♧' })));
   } catch (err) { if (sequence === listSequence && document.querySelector('#list-message')) message.textContent = err.message; }
@@ -63,6 +64,18 @@ async function openDetail(id) {
     dialog.querySelector('.done').onclick = close;
     dialog.querySelector('.edit-detail')?.addEventListener('click', () => { close(); openForm(d); });
   } catch (err) { toast(err.message); }
+}
+async function openBranchSettings(id) {
+  try {
+    const {data:branches}=await api(`/dishes/${encodeURIComponent(id)}/branches`);
+    const rows=branches.map(branch=>`<div class="branch-setting"><label><input type="checkbox" data-branch-id="${esc(branch.branchId)}" ${branch.isAvailable?'checked':''}><span><strong>${esc(branch.branchName)}</strong><small>${branch.isAvailable?'Đang bán món này':'Đang tạm ngừng bán'}</small></span></label><div class="price-input"><input type="number" min="1" max="999999999999" step="1" data-branch-price="${esc(branch.branchId)}" value="${branch.priceVnd}" aria-label="Giá tại ${esc(branch.branchName)}"><span>VND</span></div></div>`).join('');
+    const {dialog,close}=modal('Khả dụng và giá theo chi nhánh',`<form id="branch-dish-form"><p class="muted">Tắt món ở một chi nhánh không ảnh hưởng các chi nhánh còn lại. Giá đã chụp vào order cũ sẽ được giữ nguyên.</p><div class="branch-settings">${rows}</div><p class="error form-error" role="alert"></p><div class="modal-footer"><button type="button" class="secondary cancel">Đóng</button><button type="submit" class="primary save">Lưu cấu hình</button></div></form>`);
+    const form=dialog.querySelector('#branch-dish-form');form.querySelector('.cancel').onclick=close;
+    form.onsubmit=async event=>{event.preventDefault();const save=form.querySelector('.save'),error=form.querySelector('.form-error');save.disabled=true;error.textContent='';try{
+      const settings=[...form.querySelectorAll('[data-branch-id]')].map(toggle=>({branchId:toggle.dataset.branchId,isAvailable:toggle.checked,priceVnd:Number(form.querySelector(`[data-branch-price="${CSS.escape(toggle.dataset.branchId)}"]`).value)}));
+      await api(`/dishes/${encodeURIComponent(id)}/branches`,{method:'PUT',body:JSON.stringify({branches:settings})});close();toast('Đã lưu cấu hình món theo chi nhánh');
+    }catch(err){error.textContent=err.message;}finally{save.disabled=false;}};
+  } catch(error) { toast(error.message); }
 }
 function openForm(dish) {
   const edit = Boolean(dish), d = dish || {};

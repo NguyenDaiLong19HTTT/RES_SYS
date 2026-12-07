@@ -81,9 +81,10 @@ async function confirmAdditions({ tableId, branchId, userId, rawItems }) {
     const ids = [...quantities.keys()];
     const marks = ids.map(() => '?').join(',');
     const [dishes] = await connection.execute(
-      `SELECT id, name, price_vnd AS unitPriceVnd FROM dishes
-       WHERE status = 'ACTIVE' AND id IN (${marks})`,
-      ids,
+      `SELECT d.id,d.name,COALESCE(bd.price_vnd,d.price_vnd) AS unitPriceVnd
+       FROM dishes d LEFT JOIN branch_dishes bd ON bd.dish_id=d.id AND bd.branch_id=?
+       WHERE d.status='ACTIVE' AND COALESCE(bd.is_available,1)=1 AND d.id IN (${marks})`,
+      [branchId,...ids],
     );
     const dishById = new Map(dishes.map((dish) => [dish.id, dish]));
     if (dishById.size !== ids.length) throw fail(422, 'Một hoặc nhiều món đã ngừng bán. Hãy tải lại thực đơn.');

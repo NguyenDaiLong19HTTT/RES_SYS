@@ -30,7 +30,7 @@ async function showTable(req, res, next) {
     const selectedTable = tables.find((table) => table.id === req.params.tableId);
     if (!selectedTable) return res.status(404).render('order/error', { title: 'Không tìm thấy bàn', message: 'Bàn không thuộc chi nhánh hoặc đang ngừng hoạt động.', user: req.session.user });
     const [menu, openOrder] = await Promise.all([
-      MenuItem.findActive(),
+      MenuItem.findActive(req.session.user.branchId),
       Order.findOpenForTable(selectedTable.id, req.session.user.branchId),
     ]);
     const order = openOrder ? await Order.findDetail(openOrder.id, req.session.user.branchId) : null;
@@ -56,7 +56,7 @@ async function confirmAdditions(req, res, next) {
       const tables = await DiningTable.findByBranch(req.session.user.branchId).catch(() => []);
       const selectedTable = tables.find((table) => table.id === req.params.tableId) || null;
       const [menu, openOrder] = selectedTable ? await Promise.all([
-        MenuItem.findActive().catch(() => []),
+        MenuItem.findActive(req.session.user.branchId).catch(() => []),
         Order.findOpenForTable(selectedTable.id, req.session.user.branchId).catch(() => null),
       ]) : [[], null];
       const order = openOrder ? await Order.findDetail(openOrder.id, req.session.user.branchId).catch(() => null) : null;

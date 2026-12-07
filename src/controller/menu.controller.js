@@ -1,5 +1,5 @@
 import {randomUUID,createHash} from 'node:crypto';
-import db,{normalizeName,dishView,findDish,nameAvailable,listDishes,insertDish,updateDish,deleteDish} from '../model/menu.model.js';
+import db,{normalizeName,dishView,findDish,nameAvailable,listDishes,insertDish,updateDish,deleteDish,listDishBranches,saveDishBranches} from '../model/menu.model.js';
 
 const fail=(status,message,details)=>Object.assign(new Error(message),{status,details});
 const digest=value=>createHash('sha256').update(value).digest('hex');
@@ -82,6 +82,35 @@ export async function detail(req,res) {
   const row=await findDish(req.params.id);
   if(!row||!isOwner(req)&&row.status!=='ACTIVE') throw fail(404,'Không tìm thấy món ăn');
   res.set('ETag',`"${row.version}"`).json({data:dishView(row)});
+}
+export async function branchSettings(req,res) {
+  ensureOwner(req);
+  const dish=await findDish(req.params.id);
+  if(!dish||dish.status!=='ACTIVE') throw fail(404,'KhÃ´ng tÃ¬m tháº¥y mÃ³n Äƒn Ä‘ang bÃ¡n');
+  res.json({data:await listDishBranches(dish.id)});
+}
+export async function updateBranchSettings(req,res) {
+  ensureOwner(req);
+  const branches=req.body?.branches;
+  if(!Array.isArray(branches)||!branches.length||branches.length>100) throw fail(422,'Danh sÃ¡ch cáº¥u hÃ¬nh chi nhÃ¡nh khÃ´ng há»£p lá»‡',{branches:'Cáº§n nháº­p cáº¥u hÃ¬nh cho cÃ¡c chi nhÃ¡nh'});
+  const seen=new Set(),errors={};
+  for(const [index,branch] of branches.entries()) {
+    if(!branch||typeof branch.branchId!=='string'||!branch.branchId||seen.has(branch.branchId)) errors[`branches.${index}.branchId`]='Chi nhÃ¡nh khÃ´ng há»£p lá»‡ hoáº·c bá»‹ trÃ¹ng';
+    else seen.add(branch.branchId);
+    if(typeof branch.isAvailable!=='boolean') errors[`branches.${index}.isAvailable`]='Tráº¡ng thÃ¡i bÃ¡n khÃ´ng há»£p lá»‡';
+    if(!Number.isSafeInteger(branch.priceVnd)||branch.priceVnd<=0||branch.priceVnd>999999999999) errors[`branches.${index}.priceVnd`]='GiÃ¡ pháº£i lÃ  sá»‘ nguyÃªn VND lá»›n hÆ¡n 0';
+    for(const key of Object.keys(branch||{})) if(!['branchId','isAvailable','priceVnd'].includes(key)) errors[`branches.${index}.${key}`]='TrÆ°á»ng khÃ´ng Ä‘Æ°á»£c phÃ©p cáº­p nháº­t';
+  }
+  if(Object.keys(errors).length) throw fail(422,'Vui lÃ²ng kiá»ƒm tra cáº¥u hÃ¬nh chi nhÃ¡nh',errors);
+  const saved=await transaction(async connection=>{
+    const [[dish]]=await connection.execute("SELECT id,status FROM dishes WHERE id=? FOR UPDATE",[req.params.id]);
+    if(!dish||dish.status!=='ACTIVE') throw fail(404,'KhÃ´ng tÃ¬m tháº¥y mÃ³n Äƒn Ä‘ang bÃ¡n');
+    const [activeBranches]=await connection.execute("SELECT id FROM branches WHERE status='ACTIVE' ORDER BY id");
+    if(activeBranches.length!==branches.length||activeBranches.some(row=>!seen.has(row.id))) throw fail(422,'Cáº§n cáº¥u hÃ¬nh Ä‘áº§y Ä‘á»§ cÃ¡c chi nhÃ¡nh Ä‘ang hoáº¡t Ä‘á»™ng');
+    await saveDishBranches(connection,dish.id,branches);
+    return listDishBranches(dish.id,connection);
+  });
+  res.json({data:saved});
 }
 export async function create(req,res) {
   ensureOwner(req);

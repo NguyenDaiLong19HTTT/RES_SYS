@@ -54,6 +54,15 @@ test('confirm aggregates duplicate dishes, snapshots prices, and calculates deta
   const detail=await findDetail(fake.state.orders[0].id,branchIds[0]);assert.equal(detail.totalQuantity,4);assert.equal(detail.totalVnd,294000);assert.equal(detail.items[0].lineTotalVnd,255000);
   const saved=await browser.request(response.location);assert.match(saved.text,/Order đã được xác nhận/);assert.match(saved.text,/08:0/,'UTC storage renders once in Vietnam timezone');
 });
+test('menu availability and price are selected from the dining table branch',async()=>{
+  await assert.rejects(confirmAdditions({tableId:'other-table',branchId:branchIds[1],userId:'server2',rawItems:[{dishId:'dish-2',quantity:1}]}),error=>error.status===422);
+  assert.equal(fake.state.orders.length,0,'a dish disabled at the table branch cannot be ordered there');
+  const result=await confirmAdditions({tableId:'other-table',branchId:branchIds[1],userId:'server2',rawItems:[{dishId:'dish-1',quantity:1}]});
+  assert.equal(fake.state.orders[0].branchId,branchIds[1]);
+  assert.equal(fake.state.orderItems[0].unitPriceVnd,'120000','the branch price, not the chain default, is snapshotted');
+  assert.equal(fake.state.orders[0].totalVnd,'120000');
+  assert.equal(result.created,true);
+});
 test('additions reuse the unpaid order and original snapshot even when menu price and name change',async()=>{
   await addition([{dishId:'dish-1',quantity:2}]);const originalId=fake.state.orders[0].id;
   fake.state.dishes[0].unitPriceVnd='99000';fake.state.dishes[0].name='Tên món mới';
@@ -94,7 +103,7 @@ test('POS cards and quantity dialog use the shared menu image URL with a missing
   fake.state.dishes[0].imageUrl='https://images.example.test/pho.jpg?size=large&v=2';
   const execute=db.execute;
   db.execute=async(sql,params)=>{
-    if(sql.includes("FROM dishes WHERE status = 'ACTIVE'"))assert.match(sql,/image_url AS imageUrl/);
+    if(sql.includes("FROM dishes d LEFT JOIN branch_dishes"))assert.match(sql,/image_url AS imageUrl/);
     return execute(sql,params);
   };
   const browser=await new Browser().login();
