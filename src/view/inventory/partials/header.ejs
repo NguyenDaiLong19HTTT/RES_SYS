@@ -1,4 +1,13 @@
 <!doctype html>
+<%# FILE: src/view/inventory/partials/header.ejs — PHẦN ĐẦU dùng chung của mọi trang kho. %>
+<%# Các trang nhúng file này ở dòng đầu bằng include('../partials/header'), và footer.ejs ở dòng cuối. %>
+<%# Biến dùng ở đây và nguồn gốc: %>
+<%#   title        : do controller truyền trong res.render(...) %>
+<%#   active       : mục menu đang chọn, controller truyền ('transfers', 'stock', 'export', 'import') %>
+<%#   user         : người đăng nhập — res.locals.user do middleware browser-auth.js (inventoryLogin) gán %>
+<%#   flash        : thông báo một lần — res.locals.flash do middleware security.js (flash) gán %>
+<%#   csrfToken    : mã chống giả mạo — res.locals.csrfToken do middleware security.js (csrf) gán %>
+<%#   renderSidebar, renderTopbar, qty : hàm gắn vào res.locals trong inventory.routes.js %>
 <html lang="vi">
 <head>
   <meta charset="utf-8">
@@ -6,25 +15,35 @@
   <title><%= title %> · Nhà hàng</title>
   <link rel="stylesheet" href="/css/inventory.css">
   <link rel="stylesheet" href="/css/workspace.css">
+  <%# Script chung của khung giao diện; defer = chạy sau khi tải xong HTML. %>
   <script src="/js/workspace-events.js" defer></script>
 </head>
 <body class="workspace-page module-inventory">
+<%# Biến activeKey: lấy active nếu controller có truyền, không thì mặc định 'transfers'. %>
+<%# typeof active!=='undefined' : kiểm tra biến có tồn tại không (EJS báo lỗi nếu dùng biến chưa có). %>
 <% const activeKey=typeof active!=='undefined'?active:'transfers'; %>
 <div class="workspace">
+  <%# Thanh bên trái (menu chung của cả hệ thống), có nút đăng xuất cần csrfToken. %>
   <%- renderSidebar(user,activeKey,{csrfToken}) %>
   <div class="main-column">
+    <%# Thanh trên cùng: tiêu đề trang + thông tin người dùng. %>
     <%- renderTopbar(user,title) %>
     <main class="ws-content">
+    <%# Chủ chuỗi có thêm thanh tab: Yêu cầu điều phối / Tồn kho / Phiếu xuất / Phiếu nhập. %>
     <% if(user.role==='CHU_CHUOI') { %>
       <nav class="ws-section-tabs" aria-label="Điều phối nguyên liệu">
+        <%# Mảng [khóa, đường dẫn, nhãn]; forEach vẽ từng tab, tab trùng activeKey được đánh dấu aria-current. %>
         <% [['transfers','/transfers','Yêu cầu điều phối'],['stock','/stock','Tồn kho'],['export','/slips/export','Phiếu xuất'],['import','/slips/import','Phiếu nhập']].forEach(([key,href,label])=>{ %>
           <a href="<%= href %>" <%- key===activeKey?'aria-current="page"':'' %>><%= label %></a>
         <% }) %>
       </nav>
     <% } %>
+    <%# Thông báo một lần (ví dụ "Đã duyệt yêu cầu...") do controller gọi req.flash(...) ở trang trước. %>
     <% if(flash) { %>
+      <%# success → khung xanh (ok); error → khung đỏ (bad). %>
       <div class="alert alert-<%= flash.type==='success'?'ok':'bad' %>" role="<%= flash.type==='success'?'status':'alert' %>">
         <p><%= flash.message %></p>
+        <%# Có danh sách nguyên liệu thiếu (khi duyệt / xuất kho) → liệt kê "cần ..., còn ...". %>
         <% if(flash.shortages?.length) { %><ul><% flash.shortages.forEach(s=>{ %><li><%= s.name %>: cần <b><%= qty(s.required) %></b>, còn <b><%= qty(s.available) %></b> <%= s.unit %></li><% }) %></ul><% } %>
       </div>
     <% } %>

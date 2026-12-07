@@ -1,18 +1,27 @@
 <!doctype html>
+<%# FILE: src/view/inventory/error.ejs — trang LỖI của module kho (403, 404, 409, 500...). %>
+<%# Ai vẽ trang này: middleware/inventory/error-handler.js (errorHandler, notFoundHandler), %>
+<%# middleware/inventory/auth.js (sai vai trò), middleware/inventory/security.js (sai mã CSRF). %>
+<%# Biến nhận vào: title (tiêu đề), status (mã lỗi HTTP), message (câu thông báo). %>
 <html lang="vi">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <%# Tiêu đề tab trình duyệt. %>
   <title><%= title %> · Kho & điều phối</title>
   <link rel="icon" href="/images/inventory-favicon.svg" type="image/svg+xml">
+  <%# Dùng lại CSS của module kho và của trang đăng nhập (khung thẻ ở giữa màn hình). %>
   <link rel="stylesheet" href="/css/inventory.css">
   <link rel="stylesheet" href="/css/login.css">
 </head>
 <body class="login-page">
   <main class="login-card">
+    <%# Mã lỗi in to, ví dụ 403. %>
     <p class="error-code"><%= status %></p>
     <h1><%= title %></h1>
+    <%# Câu thông báo lỗi; thẻ in có dấu bằng tự chống chèn mã HTML. %>
     <p class="muted"><%= message %></p>
+    <%# Nút quay về; /inventory được route chuyển tiếp sang /transfers. %>
     <p><a class="btn btn-ghost" href="/inventory">Về trang điều phối</a></p>
   </main>
 </body>

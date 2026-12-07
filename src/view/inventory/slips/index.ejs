@@ -1,7 +1,13 @@
+<%# FILE: src/view/inventory/slips/index.ejs — DANH SÁCH PHIẾU XUẤT (UC23) / PHIẾU NHẬP (UC24) (GD_DanhSachPhieu). %>
+<%# Đường dẫn: GET /slips/export hoặc /slips/import → controller index() trong inventory-slip.controller.js. %>
+<%# Biến controller truyền: kind ('export' | 'import'), copy (chữ hiển thị theo loại phiếu), slips (mảng phiếu, %>
+<%#   mỗi phiếu có items), status (bộ lọc), statusLabels. Dùng chung một file cho cả hai loại phiếu. %>
+<%#   Thêm khi tối ưu 2026-12-07: pagination, pagePath, pageFilters (cho thanh phân trang). %>
 <%- include('../partials/header') %>
 <div class="page-head">
   <div>
     <h1><%= copy.title %></h1>
+    <%# Câu giới thiệu khác nhau theo loại phiếu. %>
     <p class="muted">
       <%= kind === 'export'
         ? 'Phiếu do chủ chuỗi tạo khi duyệt; chi nhánh được chọn cấp hàng xác nhận xuất kho.'
@@ -9,6 +15,7 @@
     </p>
   </div>
 </div>
+<%# Form lọc theo trạng thái; không có action → gửi về chính đường dẫn hiện tại (?status=...). %>
 <form method="get" class="filters">
   <label>Trạng thái
     <select name="status">
@@ -20,25 +27,32 @@
   <button type="submit" class="btn btn-ghost">Lọc</button>
 </form>
 
+<%# UC23 / UC24 nhánh 5.1: không có phiếu nào → hiện câu thông báo. %>
 <% if (!slips.length) { %>
   <section class="card"><p class="empty"><%= kind === 'export' ? 'Không có phiếu xuất kho nào.' : 'Không có phiếu nhập nào đang chờ.' %></p></section>
 <% } %>
+<%# Mỗi phiếu một thẻ (article): mã phiếu, trạng thái, yêu cầu gốc, chi nhánh liên quan, danh sách nguyên liệu. %>
 <div class="slip-grid">
   <% slips.forEach((s) => { %>
     <article class="card slip">
       <header>
+        <%# Mã phiếu là liên kết tới trang chi tiết phiếu (bước "Chọn một phiếu"). %>
         <a href="/slips/<%= kind %>/<%= s.id %>"><b><%= s.code %></b></a>
         <%- include('../partials/status', { status: s.status, labels: statusLabels }) %>
       </header>
+      <%# Phiếu xuất: hiện chi nhánh nhận; phiếu nhập: hiện chi nhánh gửi. %>
       <p class="muted">Yêu cầu <a href="/transfers/<%= s.request_id %>"><%= s.request_code %></a> ·
         <%= kind === 'export' ? 'Chi nhánh nhận: ' + s.requester_name : 'Chi nhánh gửi: ' + s.supplier_name %></p>
       <ul class="slip-items">
         <% s.items.forEach((i) => { %><li><%= i.ingredient_name %> <b><%= qty(i.quantity) %></b> <%= i.unit %></li><% }) %>
       </ul>
+      <%# Nút "Xuất kho"/"Nhập kho" chỉ hiện với phiếu đang chờ và đúng quản lý của chi nhánh trên phiếu. %>
       <% if (s.status === 'PENDING' && user.role === 'QUAN_LY_CHI_NHANH' && String(user.branchId) === s.branch_id) { %>
         <a class="btn btn-primary btn-sm" href="/slips/<%= kind %>/<%= s.id %>"><%= copy.action %></a>
       <% } %>
     </article>
   <% }) %>
 </div>
+<%# [TỐI ƯU 2026-12-07] Thanh phân trang dưới lưới phiếu (partials/pagination.ejs), 20 phiếu mỗi trang. %>
+<%- include('../partials/pagination') %>
 <%- include('../partials/footer') %>

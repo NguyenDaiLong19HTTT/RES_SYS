@@ -186,3 +186,15 @@ textarea { resize: vertical; }
   .info dd { margin-bottom: 8px; }
   .table { display: block; overflow-x: auto; }
 }
+
+/* [TỐI ƯU 2026-12-07] Thanh phân trang (src/view/inventory/partials/pagination.ejs) */
+/* Khung ngoài: chữ "Hiển thị 1–20 / 45" bên trái, các nút trang bên phải; màn hình hẹp thì tự xuống dòng (flex-wrap). */
+.pagination { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; font-size: 13.5px; }
+/* Nhóm các nút số trang, cách nhau 6px. */
+.pagination-links { display: flex; gap: 6px; flex-wrap: wrap; }
+/* Mỗi nút (link hoặc chữ mờ) là ô vuông bo góc, chữ ở giữa; dùng biến màu có sẵn ở đầu file (--line, --green-900...). */
+.pagination-links a, .pagination-links span { min-width: 34px; height: 34px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 8px; text-decoration: none; color: var(--green-900); background: var(--white); }
+/* Trang đang xem: nền xanh đậm, chữ trắng, chữ đậm. */
+.pagination-links .current { background: var(--green-800); border-color: var(--green-800); color: var(--white); font-weight: 600; }
+/* Nút không bấm được ("‹ Trước" ở trang 1, dấu "…"): chữ xám mờ. */
+.pagination-links .disabled { color: var(--muted); opacity: .55; }

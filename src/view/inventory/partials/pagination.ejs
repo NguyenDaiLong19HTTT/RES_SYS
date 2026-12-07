@@ -1,0 +1,62 @@
+<%# FILE: partials/pagination.ejs — THANH PHÂN TRANG dùng chung. [TỐI ƯU 2026-12-07 — file mới] %>
+<%# Nhúng: include('../partials/pagination') trong transfers/index, slips/index, stock/index. %>
+<%# Biến controller truyền (file con đọc được mọi biến của trang cha): %>
+<%#   pagination  : kết quả paginate() trong utils/inventory/pagination.js (page, totalPages, total, from, to, hasPrevious, hasNext) %>
+<%#   pagePath    : đường dẫn danh sách, ví dụ '/transfers' %>
+<%#   pageFilters : bộ lọc đang chọn, giữ lại khi chuyển trang, ví dụ { status: 'APPROVED' } %>
+<%# pageUrl(path, filters, page): hàm trong viewHelpers.js, tạo link kiểu /transfers?status=APPROVED&page=3. %>
+<%# locals.pagination: đọc qua "locals" để trang nào quên truyền biến cũng không bị lỗi ReferenceError. %>
+<%# Danh sách rỗng (total = 0) thì không vẽ gì: câu "Không có ..." của trang cha đã đủ. %>
+<% if (locals.pagination && pagination.total > 0) { %>
+  <%# Chỉ hiện tối đa 5 số quanh trang hiện tại (ví dụ 1 … 4 5 [6] 7 8 … 20) để thanh không quá dài. %>
+  <%# Math.max(1, ...): không nhỏ hơn trang 1; Math.min(totalPages, ...): không vượt trang cuối. %>
+  <%
+    const firstShown = Math.max(1, pagination.page - 2);
+    const lastShown = Math.min(pagination.totalPages, pagination.page + 2);
+  %>
+  <%# aria-label: tên cho trình đọc màn hình (người khiếm thị), không hiện ra giao diện. %>
+  <nav class="pagination" aria-label="Phân trang">
+    <%# Dòng tóm tắt: "Hiển thị 21–40 / 45". %>
+    <span class="muted">Hiển thị <%= pagination.from %>–<%= pagination.to %> / <%= pagination.total %></span>
+
+    <%# Chỉ có 1 trang thì không cần nút chuyển trang. %>
+    <% if (pagination.totalPages > 1) { %>
+      <div class="pagination-links">
+        <%# Nút "Trước": đang ở trang 1 thì chỉ hiện chữ mờ (span), không bấm được. %>
+        <% if (pagination.hasPrevious) { %>
+          <a href="<%= pageUrl(pagePath, pageFilters, pagination.page - 1) %>" aria-label="Trang trước">‹ Trước</a>
+        <% } else { %>
+          <span class="disabled">‹ Trước</span>
+        <% } %>
+
+        <%# Dãy số bị cắt ở đầu → luôn hiện trang 1, cách xa thì thêm dấu "…". %>
+        <% if (firstShown > 1) { %>
+          <a href="<%= pageUrl(pagePath, pageFilters, 1) %>">1</a>
+          <% if (firstShown > 2) { %><span class="disabled">…</span><% } %>
+        <% } %>
+
+        <%# Các số trang quanh trang hiện tại; trang đang xem in đậm (class current), không phải link. %>
+        <% for (let number = firstShown; number <= lastShown; number++) { %>
+          <% if (number === pagination.page) { %>
+            <span class="current" aria-current="page"><%= number %></span>
+          <% } else { %>
+            <a href="<%= pageUrl(pagePath, pageFilters, number) %>"><%= number %></a>
+          <% } %>
+        <% } %>
+
+        <%# Dãy số bị cắt ở cuối → luôn hiện trang cuối, cách xa thì thêm dấu "…". %>
+        <% if (lastShown < pagination.totalPages) { %>
+          <% if (lastShown < pagination.totalPages - 1) { %><span class="disabled">…</span><% } %>
+          <a href="<%= pageUrl(pagePath, pageFilters, pagination.totalPages) %>"><%= pagination.totalPages %></a>
+        <% } %>
+
+        <%# Nút "Sau": đang ở trang cuối thì chỉ hiện chữ mờ. %>
+        <% if (pagination.hasNext) { %>
+          <a href="<%= pageUrl(pagePath, pageFilters, pagination.page + 1) %>" aria-label="Trang sau">Sau ›</a>
+        <% } else { %>
+          <span class="disabled">Sau ›</span>
+        <% } %>
+      </div>
+    <% } %>
+  </nav>
+<% } %>

@@ -1,11 +1,32 @@
+// ============================================================================
+// FILE: src/model/inventory/transfer-request.model.js
+// VAI TRÒ: MODEL chính của YÊU CẦU ĐIỀU PHỐI. Chứa toàn bộ quy tắc nghiệp vụ của
+//   UC20 (tạo), UC22 (cập nhật), UC21 (xóa), UC25 (duyệt / từ chối) và phần đọc danh sách, chi tiết.
+// AI DÙNG: inventory-transfer.controller.js (qua src/model/inventory.model.js với tên TransferRequest);
+//          export-slip.model.js dùng itemsFor() để lấy danh sách nguyên liệu khi xuất kho.
+// Trong sequence diagram, file này là lớp thực thể M_YeuCauDieuPhoi.
+// ============================================================================
+// pool: bể kết nối MySQL (cho câu đọc); withTransaction: chạy nhiều câu SQL trong một giao dịch.
 import { pool, withTransaction } from '../../config/inventory-db.js';
+// Các hàm tạo lỗi nghiệp vụ: 400 dữ liệu sai, 403 không quyền, 404 không thấy, 409 sai trạng thái.
 import { badRequest, forbidden, notFound, conflict } from '../../utils/inventory/AppError.js';
+// parseQuantity: kiểm tra số lượng nhập; fromMilli/toMilli: đổi qua lại số nguyên phần nghìn.
 import { parseQuantity, fromMilli, toMilli } from '../../utils/inventory/quantity.js';
-import { makeCode } from '../../utils/inventory/codes.js';
+// insertWithUniqueCode: sinh mã DP-... (yêu cầu) / PX-... (phiếu xuất) rồi INSERT; lỡ trùng mã thì tự sinh lại.
+// [TỐI ƯU 2026-12-07] trước đây import makeCode và tự INSERT, trùng mã là báo lỗi.
+import { insertWithUniqueCode } from '../../utils/inventory/codes.js';
+// [TỐI ƯU 2026-12-07] paginate: tính số trang, OFFSET... cho danh sách có phân trang (utils/inventory/pagination.js).
+import { paginate } from '../../utils/inventory/pagination.js';
+// Các hàm phân quyền: chủ chuỗi? quản lý đúng chi nhánh? được xem yêu cầu này không?
 import { isOwner, managesBranch, canViewRequest } from '../../utils/inventory/permissions.js';
+// Model khác cùng thư mục mà model này PHỤ THUỘC:
+// Ingredient: kiểm tra mã nguyên liệu có tồn tại.
 import Ingredient from './ingredient.model.js';
+// Warehouse: tìm kho của chi nhánh yêu cầu / chi nhánh cung cấp.
 import Warehouse from './warehouse.model.js';
+// StockBalance: đọc tồn kho thực tế (có thể khóa dòng).
 import StockBalance from './stock-balance.model.js';
+// AuditLog: ghi nhật ký mỗi thao tác.
 import AuditLog from './audit-log.model.js';
 
 /**
@@ -20,6 +41,7 @@ import AuditLog from './audit-log.model.js';
  *   transfer_items    : danh sách nguyên liệu của yêu cầu (n dòng / yêu cầu, xóa theo yêu cầu — ON DELETE CASCADE)
  */
 
+// Các giá trị trạng thái lưu ở cột transfer_requests.status. Object.freeze: không cho sửa lúc chạy.
 const STATUS = Object.freeze({
   PENDING_APPROVAL: 'PENDING_APPROVAL',
   APPROVED: 'APPROVED',
@@ -28,6 +50,7 @@ const STATUS = Object.freeze({
   REJECTED: 'REJECTED',
 });
 
+// Trạng thái → chữ tiếng Việt hiện trên giao diện và trong thông báo lỗi.
 const STATUS_LABELS = {
   PENDING_APPROVAL: 'Chờ duyệt',
   APPROVED: 'Đã duyệt',
@@ -36,6 +59,7 @@ const STATUS_LABELS = {
   REJECTED: 'Từ chối',
 };
 
+// Các giới hạn nhập liệu (cũng được controller gửi sang view để đặt maxlength cho ô nhập).
 const LIMITS = {
   reasonMin: 5, // lý do 5–500 ký tự (BR077)
   reasonMax: 500,
@@ -44,6 +68,9 @@ const LIMITS = {
 };
 
 // Câu SELECT dùng chung: yêu cầu + tên chi nhánh yêu cầu, chi nhánh cấp, kho cấp, người tạo.
+// tr.* = mọi cột của transfer_requests. JOIN branches rb: chi nhánh yêu cầu (luôn có).
+// LEFT JOIN branches sb / warehouses w: chi nhánh + kho cấp (chưa duyệt thì NULL, vẫn phải lấy được dòng).
+// JOIN accounts u: email người tạo. Các hàm list / findForUser nối thêm WHERE vào sau câu này.
 const SELECT_REQUEST = `
   SELECT tr.*,
          rb.name AS requester_name,
@@ -61,8 +88,11 @@ const SELECT_REQUEST = `
 // ---------------------------------------------------------------------------------------------
 
 /** Lý do dài 5–500 ký tự (UC20 12.7, UC22 11.6, UC25 7.1.3a). Trả về lý do đã bỏ khoảng trắng thừa. */
+// field: tên ô nhập để gắn vào lỗi ('reason' khi tạo/sửa, 'rejectionReason' khi từ chối).
 function checkReason(value, field = 'reason') {
+  // value ?? '' : null/undefined → chuỗi rỗng; trim(): bỏ khoảng trắng hai đầu (chỉ gõ dấu cách = rỗng).
   const reason = String(value ?? '').trim();
+  // Ngắn hơn 5 hoặc dài hơn 500 ký tự → ném lỗi 400.
   if (reason.length < LIMITS.reasonMin || reason.length > LIMITS.reasonMax) {
     throw badRequest(`Lý do dài từ ${LIMITS.reasonMin} đến ${LIMITS.reasonMax} ký tự`, { field });
   }
@@ -70,12 +100,15 @@ function checkReason(value, field = 'reason') {
 }
 
 /** Dòng hoàn toàn trống (người dùng bấm "Thêm nguyên liệu" nhưng không nhập gì) thì bỏ qua. */
+// row: một dòng form { ingredientId, quantity, note }.
 function isBlankRow(row) {
   if (!row) {
     return true;
   }
+  // Có chọn nguyên liệu không / có nhập số lượng không.
   const hasIngredient = String(row.ingredientId || '').trim() !== '';
   const hasQuantity = String(row.quantity || '').trim() !== '';
+  // Trống khi KHÔNG có cả hai.
   return !hasIngredient && !hasQuantity;
 }
 
@@ -84,13 +117,19 @@ function isBlankRow(row) {
  * GOM TẤT CẢ lỗi rồi mới báo, để form hiện lỗi đúng từng dòng/ô cùng một lúc.
  * Hợp lệ → trả về { reason, items } đã làm sạch. Không hợp lệ → ném lỗi 400 kèm danh sách lỗi.
  */
+// Tham số 1: { reason, items } — dữ liệu form do controller gom lại.
+// Tham số 2: { updating } — true khi cập nhật (UC22) để đổi câu thông báo danh sách rỗng.
 async function validateInput({ reason, items }, { updating = false } = {}) {
+  // errors: gom mọi lỗi. Dạng { reason: '...', items: '...', rows: { 0: '...', 2: '...' } }.
   const errors = {};
 
+  // items không phải mảng (form bị sửa) → coi như rỗng.
   const allRows = Array.isArray(items) ? items : [];
+  // Bỏ các dòng trống hoàn toàn.
   const rows = allRows.filter((row) => !isBlankRow(row));
 
   // Lý do (12.7 / 11.6)
+  // Gọi checkReason trong try...catch: lỗi thì chỉ GHI LẠI vào errors, chưa ném ngay (để gom đủ lỗi).
   let cleanReason = '';
   try {
     cleanReason = checkReason(reason);
@@ -110,6 +149,7 @@ async function validateInput({ reason, items }, { updating = false } = {}) {
   }
 
   // Lấy từ CSDL các nguyên liệu có mã được gửi lên, để biết mã nào không tồn tại.
+  // Gom các mã là số nguyên hợp lệ.
   const ingredientIds = [];
   for (const row of rows) {
     const id = Number(row.ingredientId);
@@ -117,19 +157,26 @@ async function validateInput({ reason, items }, { updating = false } = {}) {
       ingredientIds.push(id);
     }
   }
+  // Map (mã → nguyên liệu) của các mã CÓ trong CSDL. Một câu SQL cho cả danh sách.
   const ingredients = await Ingredient.mapByIds(ingredientIds);
 
   // Kiểm tra từng dòng
+  // rowErrors: lỗi theo vị trí dòng, ví dụ { 1: 'Chọn nguyên liệu' }.
   const rowErrors = {};
+  // cleanItems: các dòng hợp lệ đã làm sạch, dùng để lưu CSDL.
   const cleanItems = [];
+  // seenIngredientIds: các nguyên liệu đã gặp ở dòng trước → phát hiện chọn trùng.
   const seenIngredientIds = new Set();
 
   for (let index = 0; index < rows.length; index++) {
     const row = rows[index];
     const ingredientId = Number(row.ingredientId);
+    // Số lượng hợp lệ → số phần nghìn; sai → null.
     const quantityMilli = parseQuantity(row.quantity);
+    // Ghi chú đã bỏ khoảng trắng thừa.
     const note = String(row.note ?? '').trim();
 
+    // Mỗi dòng chỉ báo MỘT lỗi đầu tiên gặp phải (chuỗi if...else if).
     if (!ingredients.has(ingredientId)) {
       rowErrors[index] = 'Chọn nguyên liệu'; // 12.2
     } else if (seenIngredientIds.has(ingredientId)) {
@@ -140,13 +187,16 @@ async function validateInput({ reason, items }, { updating = false } = {}) {
       rowErrors[index] = `Ghi chú tối đa ${LIMITS.noteMax} ký tự`; // 12.5
     }
 
+    // Đánh dấu đã gặp nguyên liệu này.
     seenIngredientIds.add(ingredientId);
 
+    // Dòng không lỗi → đưa vào danh sách sạch. quantity lưu dạng chuỗi ("10.5"); ghi chú rỗng → null.
     if (!rowErrors[index]) {
       cleanItems.push({ ingredientId, quantity: fromMilli(quantityMilli), note: note || null });
     }
   }
 
+  // Object.keys(obj).length > 0: đối tượng có ít nhất một thuộc tính (có lỗi).
   if (Object.keys(rowErrors).length > 0) {
     errors.rows = rowErrors;
   }
@@ -154,6 +204,7 @@ async function validateInput({ reason, items }, { updating = false } = {}) {
     // details.rows: dữ liệu người dùng đã nhập, để hiển thị lại form không bị mất.
     throw badRequest('Vui lòng kiểm tra lại thông tin yêu cầu', { details: { errors, rows } });
   }
+  // Mọi thứ hợp lệ.
   return { reason: cleanReason, items: cleanItems };
 }
 
@@ -165,8 +216,10 @@ async function validateInput({ reason, items }, { updating = false } = {}) {
  * Đọc yêu cầu và KHÓA dòng đó (FOR UPDATE) đến hết transaction.
  * Hai người thao tác cùng một yêu cầu cùng lúc → người sau phải chờ người trước xong.
  */
+// conn: kết nối của transaction; id: mã (khóa chính) yêu cầu.
 async function lockRequest(conn, id) {
   const [rows] = await conn.query('SELECT * FROM transfer_requests WHERE id = ? FOR UPDATE', [id]);
+  // Không có dòng (sai id hoặc đã bị xóa) → 404.
   if (rows.length === 0) {
     throw notFound('Không tìm thấy yêu cầu điều phối');
   }
@@ -185,6 +238,7 @@ function assertPending(row) {
  * Nếu từ đó đến giờ có người khác sửa (version đã tăng) → từ chối, buộc tải lại để thấy dữ liệu mới.
  * (UC22 11.8, UC21 9.2, UC25 8.4)
  */
+// row.version: phiên bản hiện tại trong CSDL; version: phiên bản form gửi lên (chuỗi → Number để so).
 function assertVersion(row, version) {
   if (Number(version) !== row.version) {
     throw conflict('Dữ liệu đã được người khác cập nhật, vui lòng tải lại');
@@ -201,6 +255,7 @@ function assertVersion(row, version) {
  * lock = true: đọc có khóa (FOR SHARE) để thấy cả lần duyệt vừa xong của người khác.
  */
 async function reservedQuantities(conn, warehouseId, ingredientIds, { lock = false } = {}) {
+  // Map mã nguyên liệu → lượng đã hứa; khởi tạo 0 cho mọi nguyên liệu.
   const result = new Map();
   for (const id of ingredientIds) {
     result.set(Number(id), 0);
@@ -209,14 +264,17 @@ async function reservedQuantities(conn, warehouseId, ingredientIds, { lock = fal
     return result;
   }
 
+  // Lấy các dòng nguyên liệu của yêu cầu ĐÃ DUYỆT có kho cấp là kho này.
   let sql = `SELECT ti.ingredient_id, ti.quantity
                FROM transfer_items ti
                JOIN transfer_requests tr ON tr.id = ti.request_id
               WHERE tr.status = 'APPROVED' AND tr.supplier_warehouse_id = ? AND ti.ingredient_id IN (?)`;
+  // FOR SHARE: khóa chia sẻ — người khác vẫn đọc được nhưng không sửa được các dòng này đến hết giao dịch.
   if (lock) {
     sql += ' FOR SHARE';
   }
   const [rows] = await conn.query(sql, [warehouseId, ingredientIds]);
+  // Cộng dồn: một nguyên liệu có thể nằm trong nhiều yêu cầu đã duyệt.
   for (const row of rows) {
     const current = result.get(row.ingredient_id) || 0;
     result.set(row.ingredient_id, current + toMilli(row.quantity));
@@ -231,10 +289,13 @@ async function reservedQuantities(conn, warehouseId, ingredientIds, { lock = fal
  */
 async function availableQuantities(conn, warehouseId, ingredientIds, { lock = false } = {}) {
   // Khóa dòng tồn TRƯỚC rồi mới đọc phần đã hứa → hai lần duyệt cùng kho chạy lần lượt.
+  // onHandMap: tồn thực tế (bảng stock_balances).
   const onHandMap = await StockBalance.quantities(conn, warehouseId, ingredientIds, { lock });
+  // reservedMap: lượng đã hứa cấp (hàm ngay phía trên).
   const reservedMap = await reservedQuantities(conn, warehouseId, ingredientIds, { lock });
 
   const result = new Map();
+  // Duyệt Map bằng for...of: mỗi phần tử là cặp [khóa, giá trị] → tách thành ingredientId, onHand.
   for (const [ingredientId, onHand] of onHandMap) {
     const reserved = reservedMap.get(ingredientId) || 0;
     result.set(ingredientId, { onHand, reserved, available: onHand - reserved });
@@ -247,15 +308,22 @@ async function availableQuantities(conn, warehouseId, ingredientIds, { lock = fa
  * Mức tồn tối thiểu (ingredients.min_quantity) giữ cho chi nhánh cấp không bị lấy cạn hàng.
  * Dùng chung cho màn hình chọn chi nhánh VÀ lần kiểm tra lại lúc duyệt → hai nơi không thể lệch nhau.
  */
+// item: một dòng nguyên liệu của yêu cầu (có ingredient_id, quantity, min_quantity...).
+// stock: Map kết quả của availableQuantities.
 function checkLine(item, stock) {
+  // Nguyên liệu kho chưa từng có → coi mọi số bằng 0.
   const quantities = stock.get(item.ingredient_id) || { onHand: 0, reserved: 0, available: 0 };
+  // Còn lại sau khi cấp = khả dụng − số lượng yêu cầu.
   const remaining = quantities.available - toMilli(item.quantity);
+  // Mức tồn tối thiểu của nguyên liệu.
   const minimum = toMilli(item.min_quantity);
 
+  // Trả về dòng cũ + các số đã đổi sang chuỗi để view hiển thị + cờ ok (đáp ứng hay không).
   return {
     ...item,
     onHand: fromMilli(quantities.onHand),
     reserved: fromMilli(quantities.reserved),
+    // Math.max(..., 0): khả dụng âm (hứa nhiều hơn tồn) thì hiện 0.
     available: fromMilli(Math.max(quantities.available, 0)),
     remaining: fromMilli(remaining),
     ok: remaining >= minimum,
@@ -263,6 +331,7 @@ function checkLine(item, stock) {
 }
 
 /** Ghi danh sách nguyên liệu của yêu cầu (dùng khi tạo và khi cập nhật). */
+// Mỗi dòng nguyên liệu → một câu INSERT vào transfer_items.
 async function insertItems(conn, requestId, items) {
   for (const item of items) {
     await conn.query('INSERT INTO transfer_items (request_id, ingredient_id, quantity, note) VALUES (?, ?, ?, ?)', [
@@ -278,21 +347,34 @@ async function insertItems(conn, requestId, items) {
 // CÁC CHỨC NĂNG
 // ---------------------------------------------------------------------------------------------
 
+// Đối tượng model được export. Các hàm ở trên (không nằm trong đối tượng) là hàm "riêng" của file.
 const TransferRequest = {
+  // Đưa hằng số ra ngoài để controller/view dùng: TransferRequest.STATUS_LABELS...
   STATUS,
   STATUS_LABELS,
   LIMITS,
   validateInput,
 
   /**
-   * Danh sách yêu cầu theo quyền:
+   * Danh sách yêu cầu theo quyền, CÓ PHÂN TRANG (20 dòng/trang):
    * - Chủ chuỗi: mọi yêu cầu.
    * - Quản lý: yêu cầu chi nhánh mình gửi (side=requester), được chọn cấp (side=supplier), hoặc cả hai.
+   *
+   * [TỐI ƯU 2026-12-07] Trước đây lấy tối đa 200 dòng mới nhất (yêu cầu cũ hơn không xem được).
+   * Bây giờ chạy 2 câu SQL dùng CHUNG điều kiện WHERE:
+   *   1. SELECT COUNT(*)   → tổng số yêu cầu khớp bộ lọc → biết có bao nhiêu trang
+   *   2. LIMIT ? OFFSET ?  → chỉ lấy 20 yêu cầu của trang đang xem
+   * Trả về { rows, pagination } (trước đây chỉ trả mảng rows).
    */
-  async list(user, { status, side } = {}) {
+  // Dùng cho trang danh sách /transfers (bước "Hiển thị danh sách yêu cầu điều phối").
+  // status: lọc theo trạng thái ('' = tất cả); side: lọc theo vai trò chi nhánh trong yêu cầu;
+  // page: số trang lấy từ URL (?page=2), có thể sai/thiếu → paginate() tự sửa về trang hợp lệ.
+  async list(user, { status, side, page } = {}) {
+    // conditions: các điều kiện WHERE; params: giá trị cho các dấu "?" tương ứng (cùng thứ tự).
     const conditions = [];
     const params = [];
 
+    // Quản lý chỉ thấy yêu cầu liên quan tới chi nhánh mình.
     if (!isOwner(user)) {
       if (side === 'requester') {
         conditions.push('tr.requester_branch_id = ?');
@@ -305,22 +387,40 @@ const TransferRequest = {
         params.push(user.branchId, user.branchId);
       }
     }
+    // Chỉ lọc khi status là một trạng thái hợp lệ (STATUS[status] có giá trị) → chống giá trị lạ.
     if (status && STATUS[status]) {
       conditions.push('tr.status = ?');
       params.push(status);
     }
 
-    let sql = SELECT_REQUEST;
+    // Ghép phần WHERE một lần, dùng cho CẢ câu đếm lẫn câu lấy dữ liệu (hai câu phải lọc giống hệt nhau).
+    let where = '';
     if (conditions.length > 0) {
-      sql += ' WHERE ' + conditions.join(' AND ');
+      where = ' WHERE ' + conditions.join(' AND ');
     }
-    sql += ' ORDER BY tr.created_at DESC, tr.id DESC LIMIT 200';
 
-    const [rows] = await pool.query(sql, params);
+    // 1) Đếm tổng số dòng khớp bộ lọc. COUNT(*) AS total → MySQL trả một dòng { total: 45 }.
+    const [countRows] = await pool.query(`SELECT COUNT(*) AS total FROM transfer_requests tr${where}`, params);
+    // countRows[0].total có thể là chuỗi/BigInt tùy driver → Number() đổi về số thường.
+    // paginate(trang xin, tổng) → { page, pageSize, offset, totalPages, ... } (xem pagination.js).
+    const pagination = paginate(page, Number(countRows[0].total));
 
-    // Gắn danh sách nguyên liệu cho từng yêu cầu.
+    // 2) Lấy đúng các dòng của trang này: mới nhất trước (id tự tăng nên id lớn = tạo sau).
+    //    LIMIT ? = số dòng mỗi trang (20); OFFSET ? = số dòng bỏ qua ((trang - 1) × 20).
+    //    [...params, a, b]: rải các giá trị lọc ra trước, rồi thêm 2 giá trị cho LIMIT và OFFSET (đúng thứ tự dấu ?).
+    const [rows] = await pool.query(`${SELECT_REQUEST}${where} ORDER BY tr.id DESC LIMIT ? OFFSET ?`, [
+      ...params,
+      pagination.pageSize,
+      pagination.offset,
+    ]);
+
+    // Gắn danh sách nguyên liệu cho các yêu cầu của trang.
+    // rows.map((row) => row.id): mảng id các yêu cầu → lấy nguyên liệu của tất cả trong MỘT câu SQL.
     const itemsByRequest = await TransferRequest.itemsFor(rows.map((row) => row.id));
-    return rows.map((row) => ({ ...row, items: itemsByRequest.get(row.id) || [] }));
+    // Mỗi yêu cầu thêm thuộc tính items (mảng dòng nguyên liệu).
+    const rowsWithItems = rows.map((row) => ({ ...row, items: itemsByRequest.get(row.id) || [] }));
+    // Trả cả dòng dữ liệu lẫn thông tin phân trang để controller đưa xuống view.
+    return { rows: rowsWithItems, pagination };
   },
 
   /**
@@ -332,6 +432,7 @@ const TransferRequest = {
     if (requestIds.length === 0) {
       return result;
     }
+    // JOIN ingredients để lấy mã, tên, đơn vị, mức tối thiểu của nguyên liệu.
     const [rows] = await conn.query(
       `SELECT ti.*, i.code AS ingredient_code, i.name AS ingredient_name, i.unit, i.min_quantity
          FROM transfer_items ti
@@ -340,6 +441,7 @@ const TransferRequest = {
         ORDER BY i.name`,
       [requestIds],
     );
+    // Gom các dòng theo request_id: chưa có mảng thì tạo mảng rỗng, rồi push dòng vào.
     for (const row of rows) {
       if (!result.has(row.request_id)) {
         result.set(row.request_id, []);
@@ -350,12 +452,15 @@ const TransferRequest = {
   },
 
   /** Chi tiết một yêu cầu + kiểm tra người dùng có quyền xem không. */
+  // Dùng cho trang chi tiết /transfers/:id và form cập nhật.
   async findForUser(user, id) {
+    // ${SELECT_REQUEST}: chèn câu SELECT chung vào template string, nối thêm điều kiện theo id.
     const [rows] = await pool.query(`${SELECT_REQUEST} WHERE tr.id = ?`, [id]);
     if (rows.length === 0) {
       throw notFound('Không tìm thấy yêu cầu điều phối');
     }
     const request = rows[0];
+    // Quản lý chi nhánh khác mở yêu cầu không liên quan → 403.
     if (!canViewRequest(user, request)) {
       throw forbidden('Yêu cầu này không thuộc chi nhánh của bạn');
     }
@@ -364,19 +469,23 @@ const TransferRequest = {
   },
 
   /** Phiếu xuất và phiếu nhập sinh ra từ yêu cầu (mỗi loại tối đa 1 phiếu — request_id UNIQUE). */
+  // Dùng ở trang chi tiết để hiện liên kết tới phiếu xuất / phiếu nhập.
   async slipsFor(requestId) {
+    // Phiếu xuất của yêu cầu (kèm tên kho xuất).
     const [exportRows] = await pool.query(
       `SELECT s.*, w.name AS warehouse_name
          FROM export_slips s JOIN warehouses w ON w.id = s.warehouse_id
         WHERE s.request_id = ?`,
       [requestId],
     );
+    // Phiếu nhập của yêu cầu (kèm tên kho nhận).
     const [importRows] = await pool.query(
       `SELECT s.*, w.name AS warehouse_name
          FROM import_slips s JOIN warehouses w ON w.id = s.warehouse_id
         WHERE s.request_id = ?`,
       [requestId],
     );
+    // Chưa có phiếu → null.
     return { exportSlip: exportRows[0] || null, importSlip: importRows[0] || null };
   },
 
@@ -385,10 +494,13 @@ const TransferRequest = {
    * Kiểm tra dữ liệu và trạng thái chi nhánh TRƯỚC khi mở transaction (sai thì từ chối ngay, không giữ khóa).
    * Sau đó trong MỘT transaction: tạo yêu cầu "Chờ duyệt" + các dòng nguyên liệu + nhật ký.
    */
+  // user: người tạo (req.user); input: { reason, items } từ form.
   async create(user, input) {
+    // Chủ chuỗi không có branchId → không được tạo.
     if (!user.branchId) {
       throw forbidden('Chỉ quản lý chi nhánh được tạo yêu cầu điều phối');
     }
+    // Kiểm tra form; lỗi thì validateInput ném 400 và hàm dừng tại đây.
     const data = await validateInput(input);
 
     // 12.8: chi nhánh đã ngừng hoạt động thì không tạo được yêu cầu.
@@ -397,15 +509,26 @@ const TransferRequest = {
       throw conflict('Chi nhánh của bạn đang ngừng hoạt động, không thể tạo yêu cầu điều phối');
     }
 
+    // Truyền một hàm async (conn) => {...} cho withTransaction; mọi câu SQL bên trong dùng chung giao dịch.
     return withTransaction(async (conn) => {
-      const code = makeCode('DP');
-      const [result] = await conn.query(
-        'INSERT INTO transfer_requests (code, requester_branch_id, reason, created_by) VALUES (?, ?, ?, ?)',
-        [code, user.branchId, data.reason, user.id],
-      );
+      // Sinh mã hiển thị DP-yymmdd-XXXXX rồi thêm yêu cầu; lỡ trùng mã thì tự sinh mã khác (xem codes.js).
+      // Cột status mặc định 'PENDING_APPROVAL' và version = 1 (giá trị mặc định của bảng).
+      // [TỐI ƯU 2026-12-07] câu INSERT được bọc trong một hàm nhận newCode, để insertWithUniqueCode gọi lại khi trùng.
+      // { code, result }: lấy 2 thuộc tính từ kết quả trả về (cú pháp "destructuring").
+      const { code, result } = await insertWithUniqueCode('DP', async (newCode) => {
+        // [insertResult]: phần tử đầu của mảng mysql2 trả về = thông tin câu INSERT (có insertId).
+        const [insertResult] = await conn.query(
+          'INSERT INTO transfer_requests (code, requester_branch_id, reason, created_by) VALUES (?, ?, ?, ?)',
+          [newCode, user.branchId, data.reason, user.id],
+        );
+        return insertResult;
+      });
+      // result.insertId: id tự tăng MySQL vừa cấp cho dòng mới.
       const request = { id: result.insertId, code };
 
+      // Thêm các dòng nguyên liệu.
       await insertItems(conn, request.id, data.items);
+      // Ghi nhật ký "Tạo yêu cầu", trạng thái sau = Chờ duyệt.
       await AuditLog.write(conn, {
         request,
         action: 'CREATED',
@@ -413,6 +536,7 @@ const TransferRequest = {
         toStatus: STATUS.PENDING_APPROVAL,
         details: { reason: data.reason, items: data.items },
       });
+      // Trả { id, code } cho controller để chuyển sang trang chi tiết và hiện thông báo kèm mã.
       return request;
     });
   },
@@ -421,11 +545,15 @@ const TransferRequest = {
    * UC22 — CẬP NHẬT YÊU CẦU (chỉ khi "Chờ duyệt"; trạng thái giữ nguyên — BR080).
    * Cách cập nhật danh sách: xóa hết dòng cũ rồi ghi lại dòng mới (đơn giản, không sót).
    */
+  // id: mã yêu cầu trên URL; version: phiên bản form gửi lên; input: { reason, items } mới.
   async update(user, id, version, input) {
+    // Kiểm tra form trước, ngoài transaction.
     const data = await validateInput(input, { updating: true });
 
     return withTransaction(async (conn) => {
+      // Đọc + khóa dòng yêu cầu.
       const row = await lockRequest(conn, id);
+      // Chỉ quản lý của chi nhánh đã tạo yêu cầu được sửa.
       if (!managesBranch(user, row.requester_branch_id)) {
         throw forbidden('Chỉ quản lý chi nhánh tạo yêu cầu được cập nhật');
       }
@@ -436,10 +564,14 @@ const TransferRequest = {
       const itemsByRequest = await TransferRequest.itemsFor([row.id], conn);
       const oldItems = itemsByRequest.get(row.id) || [];
 
+      // Cập nhật lý do + tăng version (để form khác đang mở biết dữ liệu đã đổi).
       await conn.query('UPDATE transfer_requests SET reason = ?, version = version + 1 WHERE id = ?', [data.reason, row.id]);
+      // Xóa toàn bộ dòng nguyên liệu cũ...
       await conn.query('DELETE FROM transfer_items WHERE request_id = ?', [row.id]);
+      // ...rồi thêm lại danh sách mới.
       await insertItems(conn, row.id, data.items);
 
+      // Nhật ký "Cập nhật": trạng thái trước = sau (không đổi), details lưu before / after.
       await AuditLog.write(conn, {
         request: row,
         action: 'UPDATED',
@@ -472,9 +604,11 @@ const TransferRequest = {
       assertPending(row); // 9.1
       assertVersion(row, version); // 9.2
 
+      // Lấy danh sách nguyên liệu để lưu vào nhật ký (sau khi xóa sẽ không còn).
       const itemsByRequest = await TransferRequest.itemsFor([row.id], conn);
       const items = itemsByRequest.get(row.id) || [];
 
+      // Nhật ký "Xóa yêu cầu" lưu lý do + nguyên liệu đã xóa.
       await AuditLog.write(conn, {
         request: row,
         action: 'DELETED',
@@ -485,7 +619,9 @@ const TransferRequest = {
           items: items.map((item) => ({ ingredient: item.ingredient_name, quantity: item.quantity, unit: item.unit })),
         },
       });
+      // Xóa yêu cầu; transfer_items xóa theo tự động (ON DELETE CASCADE).
       await conn.query('DELETE FROM transfer_requests WHERE id = ?', [row.id]);
+      // Trả dòng đã xóa để controller lấy mã (row.code) cho thông báo.
       return row;
     });
   },
@@ -495,11 +631,14 @@ const TransferRequest = {
    * Với mỗi chi nhánh khác đang hoạt động: tính từng dòng nguyên liệu theo kho chính của chi nhánh đó.
    * Chi nhánh "đáp ứng" khi MỌI nguyên liệu đều đáp ứng (BR084: một chi nhánh cấp toàn bộ danh sách).
    */
+  // request: yêu cầu đã có items (từ findForUser). Chỉ đọc, không khóa.
   async eligibleSuppliers(request, conn = pool) {
+    // Các chi nhánh đang hoạt động, trừ chính chi nhánh yêu cầu ("<>" = khác).
     const [branches] = await conn.query(
       "SELECT * FROM branches WHERE status = 'ACTIVE' AND id <> ? ORDER BY name",
       [request.requester_branch_id],
     );
+    // Mảng mã nguyên liệu của yêu cầu.
     const ingredientIds = request.items.map((item) => item.ingredient_id);
 
     const suppliers = [];
@@ -508,10 +647,14 @@ const TransferRequest = {
       if (!warehouse) {
         continue; // chi nhánh chưa có kho thì không thể cấp hàng
       }
+      // Tồn khả dụng của kho chi nhánh này.
       const stock = await availableQuantities(conn, warehouse.id, ingredientIds);
+      // Kiểm tra từng dòng nguyên liệu.
       const lines = request.items.map((item) => checkLine(item, stock));
+      // every(...): true khi MỌI dòng đều ok.
       const eligible = lines.every((line) => line.ok);
 
+      // Kết quả cho view: thông tin chi nhánh + tên kho + từng dòng + đáp ứng hay không.
       suppliers.push({ ...branch, warehouseName: warehouse.name, lines, eligible });
     }
     return suppliers;
@@ -522,7 +665,9 @@ const TransferRequest = {
    * Trong MỘT transaction: kiểm tra lại điều kiện (có khóa) → "Đã duyệt" → tạo phiếu xuất "Chờ xuất" (BR087).
    * Tồn kho CHƯA thay đổi; hàng chỉ bị trừ khi chi nhánh cấp xác nhận xuất (UC23).
    */
+  // supplierBranchId: chi nhánh cung cấp chủ chuỗi chọn trên form.
   async approve(user, id, version, supplierBranchId) {
+    // Kiểm tra quyền lần nữa ở model (route đã chặn bằng ownerOnly) — phòng khi hàm bị gọi từ nơi khác.
     if (!isOwner(user)) {
       throw forbidden('Chỉ chủ chuỗi được duyệt yêu cầu điều phối');
     }
@@ -541,6 +686,7 @@ const TransferRequest = {
         throw badRequest('Không thể chọn chính chi nhánh yêu cầu làm chi nhánh cung cấp', { field: 'supplierBranchId' });
       }
 
+      // Câu thông báo dùng chung cho các trường hợp chi nhánh không còn đáp ứng.
       const NOT_ENOUGH = 'Chi nhánh được chọn không còn đủ toàn bộ nguyên liệu, vui lòng chọn chi nhánh khác';
 
       // 8.3: chi nhánh vừa ngừng hoạt động → không còn đáp ứng.
@@ -553,8 +699,10 @@ const TransferRequest = {
       const itemsByRequest = await TransferRequest.itemsFor([row.id], conn);
       const items = itemsByRequest.get(row.id) || [];
       const ingredientIds = items.map((item) => item.ingredient_id);
+      // lock: true → khóa dòng tồn (FOR UPDATE) và phần đã hứa (FOR SHARE) đến hết giao dịch.
       const stock = await availableQuantities(conn, warehouse.id, ingredientIds, { lock: true });
 
+      // Gom các dòng KHÔNG đáp ứng.
       const shortLines = [];
       for (const item of items) {
         const line = checkLine(item, stock);
@@ -562,6 +710,7 @@ const TransferRequest = {
           shortLines.push(line);
         }
       }
+      // Có dòng thiếu → báo lỗi 409 kèm danh sách nguyên liệu thiếu (controller hiện dưới thông báo).
       if (shortLines.length > 0) {
         const shortages = shortLines.map((line) => ({
           name: line.ingredient_name,
@@ -573,6 +722,7 @@ const TransferRequest = {
       }
 
       // Đủ điều kiện → "Đã duyệt", ghi chi nhánh + kho cấp (BR087).
+      // NOW(): thời điểm hiện tại của MySQL; version + 1 vì dữ liệu đã đổi.
       await conn.query(
         `UPDATE transfer_requests
             SET status = 'APPROVED', supplier_branch_id = ?, supplier_warehouse_id = ?,
@@ -582,14 +732,20 @@ const TransferRequest = {
       );
 
       // Tạo phiếu xuất "Chờ xuất" cho chi nhánh cấp.
-      const exportSlipCode = makeCode('PX');
-      await conn.query('INSERT INTO export_slips (code, request_id, branch_id, warehouse_id) VALUES (?, ?, ?, ?)', [
-        exportSlipCode,
-        row.id,
-        warehouse.branch_id,
-        warehouse.id,
-      ]);
+      // branch_id của phiếu xuất = chi nhánh cấp → quản lý chi nhánh đó mới xác nhận được (canConfirmSlip).
+      // [TỐI ƯU 2026-12-07] mã PX-... sinh và INSERT qua insertWithUniqueCode: lỡ trùng mã thì tự sinh lại.
+      // Hàm mũi tên không có ngoặc nhọn → tự trả về kết quả conn.query(...).
+      // { code: exportSlipCode }: lấy thuộc tính code và ĐẶT TÊN biến là exportSlipCode (dùng cho nhật ký + thông báo bên dưới).
+      const { code: exportSlipCode } = await insertWithUniqueCode('PX', (newCode) =>
+        conn.query('INSERT INTO export_slips (code, request_id, branch_id, warehouse_id) VALUES (?, ?, ?, ?)', [
+          newCode,
+          row.id,
+          warehouse.branch_id,
+          warehouse.id,
+        ]),
+      );
 
+      // Nhật ký "Duyệt": Chờ duyệt → Đã duyệt.
       await AuditLog.write(conn, {
         request: row,
         action: 'APPROVED',
@@ -598,6 +754,7 @@ const TransferRequest = {
         toStatus: STATUS.APPROVED,
         details: { supplierBranchId: warehouse.branch_id, warehouse: warehouse.name, exportSlip: exportSlipCode },
       });
+      // Trả về kèm mã phiếu xuất để controller hiện "Đã duyệt..., tạo phiếu xuất PX-...".
       return { ...row, exportSlipCode };
     });
   },
@@ -607,6 +764,7 @@ const TransferRequest = {
     if (!isOwner(user)) {
       throw forbidden('Chỉ chủ chuỗi được từ chối yêu cầu điều phối');
     }
+    // Kiểm tra lý do từ chối trước khi mở giao dịch.
     const cleanReason = checkReason(reason, 'rejectionReason'); // 7.1.3a
 
     return withTransaction(async (conn) => {
@@ -614,12 +772,14 @@ const TransferRequest = {
       assertPending(row);
       assertVersion(row, version);
 
+      // Chuyển "Từ chối", lưu lý do, người từ chối, thời điểm; tăng version.
       await conn.query(
         `UPDATE transfer_requests
             SET status = 'REJECTED', rejection_reason = ?, rejected_by = ?, rejected_at = NOW(), version = version + 1
           WHERE id = ?`,
         [cleanReason, user.id, row.id],
       );
+      // Nhật ký "Từ chối": Chờ duyệt → Từ chối.
       await AuditLog.write(conn, {
         request: row,
         action: 'REJECTED',
@@ -633,4 +793,5 @@ const TransferRequest = {
   },
 };
 
+// Xuất mặc định; inventory.model.js xuất lại với tên TransferRequest.
 export default TransferRequest;

@@ -1,25 +1,35 @@
+<%# FILE: src/view/inventory/transfers/index.ejs — DANH SÁCH YÊU CẦU ĐIỀU PHỐI (GD_DanhSachDieuPhoi). %>
+<%# Đường dẫn: GET /transfers → controller index() → res.render('inventory/index') → nhúng file này. %>
+<%# Biến controller truyền: requests (mảng yêu cầu, mỗi yêu cầu có items và actions), status, side, statusLabels, %>
+<%#   pagination, pagePath, pageFilters (cho thanh phân trang — thêm khi tối ưu 2026-12-07). %>
+<%# Bước đặc tả: UC20/21/22 bước 3 và UC25 bước 3 "Hiển thị danh sách yêu cầu điều phối". %>
 <%- include('../partials/header') %>
 <div class="page-head">
   <div>
     <h1>Điều phối nguyên liệu</h1>
+    <%# Câu giới thiệu khác nhau theo vai trò (toán tử ba ngôi điều_kiện ? A : B). %>
     <p class="muted">
       <%= user.role === 'CHU_CHUOI'
         ? 'Duyệt yêu cầu của các chi nhánh và chọn một chi nhánh đủ toàn bộ nguyên liệu để cấp hàng.'
         : 'Gửi yêu cầu khi thiếu nguyên liệu và theo dõi các yêu cầu liên quan đến chi nhánh.' %>
     </p>
   </div>
+  <%# Nút "Tạo yêu cầu" chỉ hiện cho quản lý chi nhánh (UC20 bước 4) → GET /transfers/new. %>
   <% if (user.role === 'QUAN_LY_CHI_NHANH') { %><a class="btn btn-primary" href="/transfers/new">+ Tạo yêu cầu điều phối</a><% } %>
 </div>
 
+<%# Form LỌC: method="get" → các ô thành tham số URL (?status=...&side=...), controller đọc bằng req.query. %>
 <form method="get" action="/transfers" class="filters">
   <label>Trạng thái
     <select name="status">
       <option value="" <%= !status ? 'selected' : '' %>>Tất cả</option>
+      <%# Object.entries(statusLabels): mảng các cặp [mã, nhãn] → mỗi cặp một lựa chọn; đang lọc thì 'selected'. %>
       <% Object.entries(statusLabels).forEach(([value, label]) => { %>
         <option value="<%= value %>" <%= status === value ? 'selected' : '' %>><%= label %></option>
       <% }) %>
     </select>
   </label>
+  <%# Lọc "phía" chỉ có với quản lý: yêu cầu chi nhánh mình gửi hay yêu cầu mình được chọn cấp. %>
   <% if (user.role === 'QUAN_LY_CHI_NHANH') { %>
     <label>Liên quan
       <select name="side">
@@ -33,24 +43,34 @@
 </form>
 
 <section class="card">
+  <%# Không có yêu cầu nào → câu thông báo trống (kèm tên trạng thái đang lọc nếu có). %>
   <% if (!requests.length) { %>
     <p class="empty">Không có yêu cầu điều phối nào<%= status ? ' ở trạng thái “' + statusLabels[status] + '”' : '' %>.</p>
   <% } else { %>
     <table class="table">
       <thead><tr><th>Mã</th><th>Chi nhánh yêu cầu</th><th>Nguyên liệu</th><th>Chi nhánh cấp</th><th>Trạng thái</th><th>Ngày tạo</th></tr></thead>
       <tbody>
+        <%# Mỗi yêu cầu một dòng bảng; r là một phần tử của mảng requests. %>
         <% requests.forEach((r) => { %>
           <tr>
+            <%# Mã yêu cầu là liên kết tới trang chi tiết (bước "Chọn một yêu cầu"); có thao tác chờ mình → chấm báo. %>
             <td><a href="/transfers/<%= r.id %>"><b><%= r.code %></b></a><% if (r.actions.length) { %> <span class="dot" title="Chờ bạn xử lý"></span><% } %></td>
             <td><%= r.requester_name %></td>
+            <%# Ghép danh sách nguyên liệu thành một chuỗi "Tên SL đơn vị, ..."; qty() hiển thị số lượng. %>
             <td class="truncate"><%= r.items.map((i) => i.ingredient_name + ' ' + qty(i.quantity) + ' ' + i.unit).join(', ') %></td>
+            <%# Chưa duyệt thì chưa có chi nhánh cấp → in "—". %>
             <td><%= r.supplier_name || '—' %></td>
+            <%# Nhúng nhãn trạng thái có màu, truyền thêm biến status và labels cho file con. %>
             <td><%- include('../partials/status', { status: r.status, labels: statusLabels }) %></td>
+            <%# dateTime(): đổi giờ UTC trong CSDL sang giờ Việt Nam (viewHelpers.js). %>
             <td class="muted"><%= dateTime(r.created_at) %></td>
           </tr>
         <% }) %>
       </tbody>
     </table>
   <% } %>
+  <%# [TỐI ƯU 2026-12-07] Thanh phân trang "‹ Trước 1 2 3 Sau ›" (partials/pagination.ejs). %>
+  <%# File con đọc các biến pagination, pagePath, pageFilters mà controller đã truyền. %>
+  <%- include('../partials/pagination') %>
 </section>
 <%- include('../partials/footer') %>

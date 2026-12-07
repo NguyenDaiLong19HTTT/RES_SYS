@@ -234,10 +234,11 @@ try {
   assert.deepEqual(actions, ['CREATED', 'UPDATED', 'APPROVED', 'EXPORT_CONFIRMED', 'IMPORT_CONFIRMED']);
 
   // ---- Phạm vi xem theo chi nhánh ----
-  const listA = await TransferRequest.list(managerA, {});
+  // [TỐI ƯU 2026-12-07] list() trả về { rows, pagination } → lấy .rows.
+  const listA = (await TransferRequest.list(managerA, {})).rows;
   assert.ok(listA.some((r) => r.id === created.id));
   assert.ok(!listA.some((r) => r.id === rejectable.id));
-  assert.ok((await TransferRequest.list(managerB, {})).some((r) => r.id === created.id), 'Chi nhánh cấp thấy yêu cầu');
+  assert.ok((await TransferRequest.list(managerB, {})).rows.some((r) => r.id === created.id), 'Chi nhánh cấp thấy yêu cầu');
   assert.equal(await TransferRequest.findForUser(managerC, created.id).catch((error) => error.status), 403);
 
   // ---- Lớp bảo vệ ở CSDL (ràng buộc, trigger) ----

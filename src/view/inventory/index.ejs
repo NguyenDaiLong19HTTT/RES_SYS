@@ -1,1 +1,9 @@
+<%# FILE: src/view/inventory/index.ejs — trang danh sách yêu cầu điều phối (GD_DanhSachDieuPhoi). %>
+<%# Controller index() trong inventory-transfer.controller.js gọi res.render('inventory/index', {...}). %>
+<%# File này chỉ nhúng nguyên view transfers/index.ejs; mọi biến controller truyền vào được dùng tiếp ở đó. %>
+<%# Cú pháp EJS (mở thẻ bằng dấu nhỏ hơn + phần trăm): %>
+<%#   thêm dấu thăng (#)  = comment, không xuất ra HTML (như dòng này) %>
+<%#   thêm dấu bằng (=)   = in giá trị, tự chống chèn mã HTML %>
+<%#   thêm dấu trừ (-)    = in nguyên văn, dùng cho HTML có sẵn như kết quả include %>
+<%#   không thêm gì       = chạy lệnh JavaScript (if, forEach...), không in gì %>
 <%- include('./transfers/index') %>

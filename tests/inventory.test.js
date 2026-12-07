@@ -17,6 +17,9 @@ import { inventoryDatabase, branchIds } from './helpers/inventory-db.js';
 import { parseQuantity, fromMilli, toMilli, display } from '../src/utils/inventory/quantity.js';
 import { splitSql } from '../database/sql.js';
 import { seedInventory } from '../database/seeds/inventory.js';
+// [TỐI ƯU 2026-12-07] hàm phân trang và hàm tự thử lại khi trùng mã.
+import { paginate, pageUrl } from '../src/utils/inventory/pagination.js';
+import { insertWithUniqueCode } from '../src/utils/inventory/codes.js';
 
 const [QUAN_1, THU_DUC, BINH_THANH] = branchIds;
 const BEEF = 2;
@@ -485,5 +488,103 @@ test('Số lượng tính bằng phần nghìn: chính xác, tối đa 2 chữ s
     assert.match(trigger, /BEGIN/);
     assert.match(trigger, /END$/);
     assert.doesNotMatch(trigger, /DELIMITER/);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// [TỐI ƯU 2026-12-07] Phân trang, tự thử lại khi trùng mã, chỉ mục (migration 014)
+// ---------------------------------------------------------------------------------------------
+
+test('Phân trang: tính đúng số trang, OFFSET; giá trị ?page= sai được đưa về trang hợp lệ', () => {
+  // 45 dòng, 20 dòng/trang → 3 trang; trang 3 bỏ qua 40 dòng, hiện dòng 41–45.
+  const third = paginate('3', 45);
+  assert.equal(third.totalPages, 3);
+  assert.equal(third.offset, 40);
+  assert.equal(third.from, 41);
+  assert.equal(third.to, 45);
+  assert.equal(third.hasNext, false);
+  assert.equal(third.hasPrevious, true);
+  // Giá trị lạ trên URL → trang 1; vượt trang cuối → trang cuối.
+  for (const bad of [undefined, '', 'abc', '0', '-2', '1.5']) {
+    assert.equal(paginate(bad, 45).page, 1, `?page=${bad} phải về trang 1`);
+  }
+  assert.equal(paginate('999', 45).page, 3);
+  // Danh sách rỗng: vẫn 1 trang, không có dòng nào.
+  const empty = paginate('1', 0);
+  assert.deepEqual([empty.totalPages, empty.offset, empty.from, empty.to], [1, 0, 0, 0]);
+  // Link chuyển trang giữ nguyên bộ lọc.
+  assert.equal(pageUrl('/transfers', { status: 'APPROVED', side: '' }, 2), '/transfers?status=APPROVED&side=&page=2');
+});
+
+test('Danh sách yêu cầu chia trang 20 dòng: trang 2 có phần còn lại, link giữ bộ lọc', async () => {
+  // 21 yêu cầu của Quận 1 → trang 1 có 20, trang 2 có 1 (yêu cầu cũ nhất).
+  const created = [];
+  for (let index = 0; index < 21; index++) {
+    created.push(await createRequest([[BEEF, '1']]));
+  }
+  const first = await manager.request('/transfers?status=PENDING_APPROVAL');
+  assert.equal(first.status, 200);
+  assert.match(first.text, /Hiển thị 1–20 \/ 21/);
+  assert.match(first.text, /href="\/transfers\?status=PENDING_APPROVAL&amp;side=&amp;page=2"/, 'Link trang 2 giữ bộ lọc');
+  assert.ok(!first.text.includes(`/transfers/${created[0].id}"`), 'Yêu cầu cũ nhất không nằm ở trang 1');
+
+  const second = await manager.request('/transfers?status=PENDING_APPROVAL&page=2');
+  assert.match(second.text, /Hiển thị 21–21 \/ 21/);
+  assert.ok(second.text.includes(`/transfers/${created[0].id}"`), 'Yêu cầu cũ nhất nằm ở trang 2');
+
+  // ?page= sai không gây lỗi.
+  assert.equal((await manager.request('/transfers?page=abc')).status, 200);
+  assert.equal((await manager.request('/transfers?page=999')).status, 200);
+});
+
+test('Trùng mã DP/PX/PN: tự sinh mã khác và thử lại; lỗi trùng cột khác thì báo ngay', async () => {
+  // Giả lập MySQL báo trùng cột code ở 2 lần đầu, lần 3 thành công.
+  const duplicateCode = Object.assign(new Error('dup'), {
+    code: 'ER_DUP_ENTRY',
+    sqlMessage: "Duplicate entry 'DP-261207-AAAAA' for key 'transfer_requests.code'",
+  });
+  const tried = [];
+  const { code, result } = await insertWithUniqueCode('DP', async (newCode) => {
+    tried.push(newCode);
+    if (tried.length < 3) throw duplicateCode;
+    return { insertId: 99 };
+  });
+  assert.equal(tried.length, 3, 'Thử 3 lần');
+  assert.equal(code, tried[2], 'Trả về mã của lần thành công');
+  assert.equal(result.insertId, 99);
+  assert.match(code, /^DP-\d{6}-[0-9A-Z]{5}$/);
+
+  // Trùng cột KHÁC (request_id UNIQUE: một yêu cầu chỉ một phiếu) → không thử lại, ném lỗi ngay.
+  const duplicateRequest = Object.assign(new Error('dup'), {
+    code: 'ER_DUP_ENTRY',
+    sqlMessage: "Duplicate entry '5' for key 'export_slips.request_id'",
+  });
+  let calls = 0;
+  await assert.rejects(
+    insertWithUniqueCode('PX', async () => {
+      calls += 1;
+      throw duplicateRequest;
+    }),
+    (error) => error === duplicateRequest,
+  );
+  assert.equal(calls, 1);
+
+  // Trùng mã cả 5 lần (gần như không thể) → báo lỗi, không lặp vô hạn.
+  calls = 0;
+  await assert.rejects(
+    insertWithUniqueCode('PN', async () => {
+      calls += 1;
+      throw duplicateCode;
+    }),
+  );
+  assert.equal(calls, 5);
+});
+
+test('Migration 014 chỉ thêm 5 chỉ mục, tách câu đúng', async () => {
+  const sql = await readFile(new URL('../database/migrations/014-inventory-indexes.sql', import.meta.url), 'utf8');
+  const statements = splitSql(sql);
+  assert.equal(statements.length, 5);
+  for (const statement of statements) {
+    assert.match(statement, /^ALTER TABLE \w+ ADD INDEX ix_\w+ \([\w, ]+\)$/);
   }
 });

@@ -1,4 +1,11 @@
+<%# FILE: src/view/inventory/transfers/form.ejs — FORM TẠO (UC20) / CẬP NHẬT (UC22) yêu cầu (GD_FormYeuCau). %>
+<%# Ai vẽ: hàm renderForm() trong inventory-transfer.controller.js (newForm, editForm, và khi form có lỗi 400). %>
+<%# Biến controller truyền: request (null khi tạo), values (reason, items điền sẵn), errors (lỗi từng ô), %>
+<%#   ingredients (danh sách nguyên liệu cho ô chọn), limits (giới hạn độ dài). csrfToken đến từ res.locals. %>
+<%# Gửi form: tạo → POST /transfers (controller create); cập nhật → POST /transfers/:id (controller update). %>
 <%- include('../partials/header') %>
+<%# Khối lệnh JavaScript bên dưới chuẩn bị biến cho phần HTML: %>
+<%#   rowErrors = lỗi theo vị trí dòng; rows = các dòng nguyên liệu cần vẽ; isEditing = đang sửa hay tạo mới. %>
 <%
   // Form dùng chung cho TẠO (UC20, request = null) và CẬP NHẬT (UC22, request = yêu cầu đang sửa).
   const rowErrors = errors.rows || {};
@@ -10,6 +17,7 @@
 %>
 <div class="page-head">
   <div>
+    <%# Tiêu đề đổi theo chế độ tạo / cập nhật. %>
     <h1><%= isEditing ? 'Cập nhật yêu cầu ' + request.code : 'Tạo yêu cầu điều phối' %></h1>
     <p class="muted">
       <% if (isEditing) { %>
@@ -21,13 +29,17 @@
   </div>
 </div>
 
+<%# action: tạo → /transfers; cập nhật → /transfers/<id>. novalidate: tắt kiểm tra mặc định của trình duyệt, %>
+<%# để script và server tự kiểm tra và hiện thông báo tiếng Việt. id="transfer-form" để script tìm form. %>
 <form method="post" action="<%= isEditing ? '/transfers/' + request.id : '/transfers' %>" class="card form" id="transfer-form" novalidate>
+  <%# Ô ẩn mã chống giả mạo (CSRF); middleware security.js kiểm tra khi nhận POST. %>
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
   <%# version: dùng cho khóa lạc quan khi cập nhật (UC22 11.8) %>
   <% if (isEditing) { %>
     <input type="hidden" name="version" value="<%= request.version %>">
   <% } %>
 
+  <%# Ô LÝ DO (UC20 bước 10, UC22 bước 9). Có lỗi → thêm class invalid và hiện lỗi bên dưới. %>
   <label class="field <%= errors.reason ? 'invalid' : '' %>">Lý do điều phối *
     <textarea name="reason" rows="2" maxlength="<%= limits.reasonMax %>" placeholder="Ví dụ: chuẩn bị tiệc cuối tuần, thiếu thịt bò"><%= values.reason %></textarea>
     <% if (errors.reason) { %><small class="field-error"><%= errors.reason %></small><% } %>
@@ -35,27 +47,36 @@
 
   <div class="field">
     <span>Nguyên liệu *</span>
+    <%# Vùng chứa các dòng nguyên liệu; script inventory-transfer-form.js thêm/bỏ dòng trong vùng này. %>
     <div class="item-rows" id="item-rows">
+      <%# Vẽ từng dòng; index là vị trí dòng (0, 1, 2...) dùng trong tên ô items[index][...]. %>
       <% rows.forEach((row, index) => { %>
         <div class="item-row <%= rowErrors[index] ? 'invalid' : '' %>">
+          <%# Ô chọn nguyên liệu; chọn sẵn nguyên liệu đang có của dòng (so dạng chuỗi). %>
           <select name="items[<%= index %>][ingredientId]" aria-label="Nguyên liệu dòng <%= index + 1 %>">
             <option value="">— Chọn nguyên liệu —</option>
             <% ingredients.forEach((ingredient) => { %>
               <option value="<%= ingredient.id %>" <%= String(row.ingredientId) === String(ingredient.id) ? 'selected' : '' %>><%= ingredient.name %> (<%= ingredient.unit %>)</option>
             <% }) %>
           </select>
+          <%# Ô số lượng (class qty-input để script kiểm tra khi gõ) và ô ghi chú. %>
           <input name="items[<%= index %>][quantity]" value="<%= row.quantity || '' %>" class="qty-input" inputmode="decimal"
                  pattern="[0-9]+([.][0-9]{1,2})?" maxlength="14" autocomplete="off" placeholder="Số lượng" aria-label="Số lượng dòng <%= index + 1 %>">
           <input name="items[<%= index %>][note]" value="<%= row.note || '' %>" maxlength="<%= limits.noteMax %>" placeholder="Ghi chú (tùy chọn)">
+          <%# Nút bỏ dòng (Alternative 9.1 / 8.1), xử lý bằng script. %>
           <button type="button" class="icon-button remove-row" aria-label="Bỏ dòng <%= index + 1 %>">✕</button>
+          <%# Lỗi của dòng do server trả về (ví dụ "Chọn nguyên liệu"). %>
           <% if (rowErrors[index]) { %><small class="field-error row-error"><%= rowErrors[index] %></small><% } %>
         </div>
       <% }) %>
     </div>
+    <%# Lỗi chung của danh sách (rỗng, quá 50 dòng). %>
     <% if (errors.items) { %><small class="field-error"><%= errors.items %></small><% } %>
+    <%# Nút thêm dòng (UC20 bước 6–9: lặp lại chọn nguyên liệu). %>
     <button type="button" class="btn btn-ghost btn-sm" id="add-row">+ Thêm nguyên liệu</button>
 
     <%# Mẫu một dòng trống; script inventory-transfer-form.js sao chép khi bấm "+ Thêm nguyên liệu". %>
+    <%# __i__ là chỗ giữ chỗ, script thay bằng chỉ số dòng thật. Thẻ template không hiện ra màn hình. %>
     <template id="row-template">
       <div class="item-row">
         <select name="items[__i__][ingredientId]" aria-label="Nguyên liệu">
@@ -73,9 +94,12 @@
   </div>
 
   <div class="form-actions">
+    <%# Quay lại: trang chi tiết (khi sửa) hoặc danh sách (khi tạo). %>
     <a class="btn btn-ghost" href="<%= isEditing ? '/transfers/' + request.id : '/transfers' %>">Quay lại</a>
+    <%# Nút gửi: "Gửi duyệt" (UC20 bước 12) hoặc "Xác nhận cập nhật" (UC22 bước 10). %>
     <button type="submit" class="btn btn-primary"><%= isEditing ? 'Xác nhận cập nhật' : 'Gửi duyệt' %></button>
   </div>
 </form>
+<%# Nạp script xử lý thêm/bỏ dòng và kiểm tra số lượng trên trình duyệt. %>
 <script src="/js/inventory-transfer-form.js"></script>
 <%- include('../partials/footer') %>

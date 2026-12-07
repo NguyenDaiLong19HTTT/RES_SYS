@@ -126,6 +126,45 @@ export function inventoryDatabase() {
     };
   }
 
+  // [TỐI ƯU 2026-12-07] Hai hàm lọc dùng CHUNG cho câu COUNT(*) và câu lấy dữ liệu có LIMIT/OFFSET,
+  // giống model thật dùng chung một chuỗi WHERE cho cả hai câu.
+  /** Lọc yêu cầu theo WHERE của TransferRequest.list. Trả về { rows, nextIndex } (nextIndex: vị trí tham số kế tiếp = LIMIT). */
+  function filterRequests(sql, params) {
+    let rows = state.requests;
+    let index = 0;
+    if (sql.includes('(tr.requester_branch_id = ? OR tr.supplier_branch_id = ?)')) {
+      const branchId = params[index];
+      index += 2;
+      rows = rows.filter((r) => r.requester_branch_id === branchId || r.supplier_branch_id === branchId);
+    } else if (sql.includes('WHERE tr.requester_branch_id = ?')) {
+      const branchId = params[index++];
+      rows = rows.filter((r) => r.requester_branch_id === branchId);
+    } else if (sql.includes('WHERE tr.supplier_branch_id = ?')) {
+      const branchId = params[index++];
+      rows = rows.filter((r) => r.supplier_branch_id === branchId);
+    }
+    if (sql.includes('tr.status = ?')) {
+      const status = params[index++];
+      rows = rows.filter((r) => r.status === status);
+    }
+    return { rows, nextIndex: index };
+  }
+
+  /** Lọc phiếu theo WHERE của ExportSlip.list / ImportSlip.list. */
+  function filterSlips(sql, params) {
+    let rows = sql.includes('export_slips') ? state.exports : state.imports;
+    let index = 0;
+    if (sql.includes('s.branch_id = ?')) {
+      const branchId = params[index++];
+      rows = rows.filter((s) => s.branch_id === branchId);
+    }
+    if (sql.includes('s.status = ?')) {
+      const status = params[index++];
+      rows = rows.filter((s) => s.status === status);
+    }
+    return { rows, nextIndex: index };
+  }
+
   async function query(rawSql, params = []) {
     const sql = rawSql.replace(/\s+/g, ' ').trim();
 
@@ -230,9 +269,18 @@ export function inventoryDatabase() {
       }
       return [rows];
     }
+    if (sql.startsWith('SELECT COUNT(*) AS total FROM stock_movements m')) {
+      // [TỐI ƯU 2026-12-07] Đếm sổ biến động của chi nhánh (StockBalance.movements, câu 1).
+      const total = state.movements.filter((m) => findWarehouse(m.warehouse_id).branch_id === params[0]).length;
+      return [[{ total }]];
+    }
     if (sql.startsWith('SELECT m.*')) {
+      // [TỐI ƯU 2026-12-07] Sổ biến động có phân trang: mới nhất trước, cắt theo LIMIT ? OFFSET ?.
+      const [branchId, limit, offset] = params;
       const rows = state.movements
-        .filter((m) => findWarehouse(m.warehouse_id).branch_id === params[0])
+        .filter((m) => findWarehouse(m.warehouse_id).branch_id === branchId)
+        .sort((a, b) => b.id - a.id)
+        .slice(offset, offset + limit)
         .map((m) => ({ ...m, warehouse_name: findWarehouse(m.warehouse_id).name, ingredient_name: findIngredient(m.ingredient_id).name, unit: 'kg' }));
       return [rows];
     }
@@ -257,29 +305,20 @@ export function inventoryDatabase() {
     }
 
     // ---- Yêu cầu điều phối ----
+    if (sql.startsWith('SELECT COUNT(*) AS total FROM transfer_requests tr')) {
+      // [TỐI ƯU 2026-12-07] Câu 1 của danh sách có phân trang.
+      const { rows } = filterRequests(sql, params);
+      return [[{ total: rows.length }]];
+    }
     if (sql.startsWith('SELECT tr.*')) {
-      let rows = state.requests;
       if (sql.includes('WHERE tr.id = ?')) {
-        rows = rows.filter((r) => r.id === Number(params[0]));
-      } else {
-        let index = 0;
-        if (sql.includes('(tr.requester_branch_id = ? OR tr.supplier_branch_id = ?)')) {
-          const branchId = params[index];
-          index += 2;
-          rows = rows.filter((r) => r.requester_branch_id === branchId || r.supplier_branch_id === branchId);
-        } else if (sql.includes('WHERE tr.requester_branch_id = ?')) {
-          const branchId = params[index++];
-          rows = rows.filter((r) => r.requester_branch_id === branchId);
-        } else if (sql.includes('WHERE tr.supplier_branch_id = ?')) {
-          const branchId = params[index++];
-          rows = rows.filter((r) => r.supplier_branch_id === branchId);
-        }
-        if (sql.includes('tr.status = ?')) {
-          const status = params[index];
-          rows = rows.filter((r) => r.status === status);
-        }
+        return [state.requests.filter((r) => r.id === Number(params[0])).map(viewRequest)];
       }
-      return [rows.map(viewRequest)];
+      // [TỐI ƯU 2026-12-07] Danh sách có phân trang: lọc → mới nhất trước (id giảm dần) → cắt theo LIMIT ? OFFSET ?.
+      const { rows, nextIndex } = filterRequests(sql, params);
+      const [limit, offset] = [params[nextIndex], params[nextIndex + 1]];
+      const sorted = [...rows].sort((a, b) => b.id - a.id);
+      return [sorted.slice(offset, offset + limit).map(viewRequest)];
     }
     if (sql.startsWith('SELECT ti.*')) return [itemRows(params[0])];
     if (sql.startsWith('SELECT a.*')) {
@@ -348,24 +387,27 @@ export function inventoryDatabase() {
     if (sql.startsWith('SELECT * FROM import_slips')) {
       return [state.imports.filter((s) => s.id === Number(params[0])).map((s) => ({ ...s }))];
     }
+    if (sql.startsWith('SELECT COUNT(*) AS total FROM export_slips s') || sql.startsWith('SELECT COUNT(*) AS total FROM import_slips s')) {
+      // [TỐI ƯU 2026-12-07] Câu 1 của danh sách phiếu có phân trang.
+      const { rows } = filterSlips(sql, params);
+      return [[{ total: rows.length }]];
+    }
     if (sql.startsWith('SELECT s.*')) {
-      let rows = sql.includes('FROM export_slips') ? state.exports : state.imports;
+      const allRows = sql.includes('FROM export_slips') ? state.exports : state.imports;
       if (sql.includes('WHERE s.request_id = ?')) {
-        rows = rows.filter((s) => s.request_id === Number(params[0]));
-      } else if (sql.includes('WHERE s.id = ?')) {
-        rows = rows.filter((s) => s.id === Number(params[0]));
-      } else {
-        let index = 0;
-        if (sql.includes('s.branch_id = ?')) {
-          const branchId = params[index++];
-          rows = rows.filter((s) => s.branch_id === branchId);
-        }
-        if (sql.includes('s.status = ?')) {
-          const status = params[index];
-          rows = rows.filter((s) => s.status === status);
-        }
+        return [allRows.filter((s) => s.request_id === Number(params[0])).map(viewSlip)];
       }
-      return [rows.map(viewSlip)];
+      if (sql.includes('WHERE s.id = ?')) {
+        return [allRows.filter((s) => s.id === Number(params[0])).map(viewSlip)];
+      }
+      // [TỐI ƯU 2026-12-07] Danh sách có phân trang: phiếu đang chờ lên đầu, rồi mới nhất trước; cắt theo LIMIT ? OFFSET ?.
+      const { rows, nextIndex } = filterSlips(sql, params);
+      const [limit, offset] = [params[nextIndex], params[nextIndex + 1]];
+      const sorted = [...rows].sort((a, b) => {
+        const pendingFirst = Number(b.status === 'PENDING') - Number(a.status === 'PENDING');
+        return pendingFirst !== 0 ? pendingFirst : b.id - a.id;
+      });
+      return [sorted.slice(offset, offset + limit).map(viewSlip)];
     }
     if (sql.startsWith('INSERT INTO export_slips')) {
       return insertRow(state.exports, { code: params[0], request_id: params[1], branch_id: params[2], warehouse_id: params[3], status: 'PENDING' });

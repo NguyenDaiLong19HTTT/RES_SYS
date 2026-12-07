@@ -1,1 +1,6 @@
+<%# FILE: partials/status.ejs — NHÃN TRẠNG THÁI có màu. Nhúng: include('../partials/status', { status, labels }). -%>
+<%# Các comment ở file này đóng bằng dấu trừ trước phần trăm-lớn hơn: EJS bỏ luôn dấu xuống dòng sau comment, -%>
+<%# vì file được nhúng vào giữa ô bảng (td), không được để thừa dòng trống. -%>
+<%# statusTone(status): hàm trong utils/inventory/viewHelpers.js trả tên màu (warn, ok, bad...) cho class CSS. -%>
+<%# labels[status]: chữ tiếng Việt (ví dụ "Chờ duyệt"); không có thì in nguyên mã trạng thái. -%>
 <span class="badge badge-<%= statusTone(status) %>"><%= labels[status] || status %></span>

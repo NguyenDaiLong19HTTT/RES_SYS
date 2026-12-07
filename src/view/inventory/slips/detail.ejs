@@ -1,8 +1,13 @@
+<%# FILE: src/view/inventory/slips/detail.ejs — CHI TIẾT PHIẾU XUẤT / NHẬP (GD_ChiTietPhieu). %>
+<%# Đường dẫn: GET /slips/export/:id hoặc /slips/import/:id → controller show() trong inventory-slip.controller.js. %>
+<%# Biến controller truyền: kind, copy, statusLabels, slip (phiếu + lines + canConfirm; phiếu xuất có thêm hasShortage). %>
+<%# slip.lines tính trong model findForUser: current = tồn hiện tại, after = tồn sau khi xuất/nhập, short = thiếu. %>
 <%- include('../partials/header') %>
 <%# Chi tiết phiếu xuất (UC23 bước 7) / phiếu nhập (UC24 bước 7). kind = 'export' hoặc 'import'. %>
 <div class="page-head">
   <div>
     <h1><%= copy.title %> <%= slip.code %></h1>
+    <%# Liên kết về yêu cầu gốc + lý do của yêu cầu. %>
     <p class="muted">Yêu cầu <a href="/transfers/<%= slip.request_id %>"><%= slip.request_code %></a> · <%= slip.request_reason %></p>
   </div>
   <%- include('../partials/status', { status: slip.status, labels: statusLabels }) %>
@@ -10,6 +15,7 @@
 
 <section class="card">
   <dl class="info">
+    <%# Phiếu xuất: chi nhánh nhận + kho xuất. Phiếu nhập: chi nhánh gửi + kho nhận. %>
     <% if (kind === 'export') { %>
       <dt>Chi nhánh nhận</dt>
       <dd><%= slip.requester_name %></dd>
@@ -22,6 +28,7 @@
       <dd><%= slip.warehouse_name %></dd>
     <% } %>
 
+    <%# Phiếu đã xác nhận: hiện người xác nhận và thời điểm. %>
     <% if (slip.status === 'CONFIRMED') { %>
       <dt>Xác nhận</dt>
       <dd><%= slip.confirmed_by_name %> lúc <%= dateTime(slip.confirmed_at) %></dd>
@@ -36,6 +43,7 @@
       <tr>
         <th>Nguyên liệu</th>
         <th class="num">Số lượng</th>
+        <%# Phiếu đang chờ mới có cột tồn hiện tại / tồn sau (đã xác nhận thì tồn đã thay đổi). %>
         <% if (slip.status === 'PENDING') { %>
           <th class="num">Tồn hiện tại</th>
           <th class="num">Sau khi <%= kind === 'export' ? 'xuất' : 'nhập' %></th>
@@ -43,6 +51,7 @@
       </tr>
     </thead>
     <tbody>
+      <%# Mỗi nguyên liệu một dòng; dòng thiếu hàng (line.short) tô màu row-low. %>
       <% slip.lines.forEach((line) => { %>
         <tr class="<%= line.short ? 'row-low' : '' %>">
           <td><%= line.ingredient_name %></td>
@@ -56,6 +65,7 @@
     </tbody>
   </table>
 
+  <%# Chỉ phiếu xuất mới có hasShortage: kho không đủ → báo và khóa nút xác nhận bên dưới. %>
   <% if (slip.hasShortage) { %>
     <p class="alert alert-bad">
       Kho không còn đủ nguyên liệu để xuất (xem dòng “thiếu”). Hệ thống không trừ nguyên liệu nào;
@@ -64,12 +74,15 @@
   <% } %>
 </section>
 
+<%# Form XÁC NHẬN xuất/nhập kho: chỉ hiện khi slip.canConfirm (phiếu chờ + đúng quản lý chi nhánh). %>
+<%# Gửi → POST /slips/<kind>/<id>/confirm → controller confirm() → model ExportSlip/ImportSlip.confirm. %>
 <% if (slip.canConfirm) { %>
   <form method="post" action="/slips/<%= kind %>/<%= slip.id %>/confirm" class="card form">
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <p class="muted">Xác nhận đúng nguyên liệu và số lượng trên phiếu. Hệ thống ghi biến động tồn kho đúng một lần.</p>
     <div class="form-actions">
       <a class="btn btn-ghost" href="/slips/<%= kind %>">Quay lại</a>
+      <%# Nút "Xuất kho"/"Nhập kho"; bị vô hiệu khi thiếu hàng. %>
       <button type="submit" class="btn btn-primary" <%= slip.hasShortage ? 'disabled' : '' %>><%= copy.action %></button>
     </div>
   </form>
